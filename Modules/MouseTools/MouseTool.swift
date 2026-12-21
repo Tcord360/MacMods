@@ -61,7 +61,7 @@ struct MouseSettingsView: View {
             } header: {
                 Text("Mouse wheel")
             } footer: {
-                Text("Even steps scroll the same distance for every notch, instead of further the faster you turn. The trackpad and the Magic Mouse keep scrolling as they do now.")
+                SectionNote("Even steps scroll the same distance for every notch, instead of further the faster you turn. The trackpad and the Magic Mouse keep scrolling as they do now.")
             }
 
             Section {
@@ -70,7 +70,7 @@ struct MouseSettingsView: View {
             } header: {
                 Text("Side buttons")
             } footer: {
-                Text("Back and Forward press ⌘[ and ⌘], which browsers, Finder and many other apps understand. Buttons that your mouse's own software already uses may not get here.")
+                SectionNote("Back and Forward press ⌘[ and ⌘], which browsers, Finder and many other apps understand. Buttons that your mouse's own software already uses may not get here.")
             }
         }
         .formStyle(.grouped)

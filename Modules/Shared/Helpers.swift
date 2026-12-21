@@ -96,6 +96,20 @@ struct AccessibilityNotice: View {
     }
 }
 
+/// The explanation under a section in Settings.
+struct SectionNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Liquid Glass on macOS 26, a blurred material before that.
 struct GlassCard: ViewModifier {
     var radius: CGFloat = 22

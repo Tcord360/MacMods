@@ -42,28 +42,28 @@ final class WindowSwitcherTool: NSObject, MacModPlugin {
 
 struct WindowSwitcherSettingsView: View {
     @ObservedObject var switcher: WindowSwitcher
+    @State private var canCapture = CGPreflightScreenCaptureAccess()
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Form {
             Section {
                 AccessibilityNotice(reason: "Needed to notice ⌥Tab and bring windows forward")
             } footer: {
-                Text("Hold ⌥ and press Tab to go through your windows, and let go of ⌥ to switch. A quick ⌥Tab goes back to the window you used before.")
+                SectionNote("Hold ⌥ and press Tab to go through your windows, and let go of ⌥ to switch. A quick ⌥Tab goes back to the window you used before.")
             }
 
             Section("Show") {
                 Toggle("Previews of the windows", isOn: $switcher.showPreviews)
                 if switcher.showPreviews {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        if !CGPreflightScreenCaptureAccess() {
-                            HStack {
-                                Text("Previews need Screen Recording. Until then you see app icons.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                Button("Allow…") {
-                                    let url = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-                                    NSWorkspace.shared.open(URL(string: url)!)
-                                }
+                    if !canCapture {
+                        HStack {
+                            Text("Previews need Screen Recording. Until then you see app icons.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Allow…") {
+                                let url = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                                NSWorkspace.shared.open(URL(string: url)!)
                             }
                         }
                     }
@@ -80,5 +80,6 @@ struct WindowSwitcherSettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 500)
+        .onReceive(timer) { _ in canCapture = CGPreflightScreenCaptureAccess() }
     }
 }

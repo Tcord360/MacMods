@@ -45,7 +45,7 @@ struct FinderCutSettingsView: View {
                 AccessibilityNotice(reason: "Needed to notice ⌘X and ⌘V in Finder")
                 Toggle("Show a note after cutting", isOn: $cut.showNote)
             } footer: {
-                Text("Select files in Finder and press ⌘X, then go to another folder and press ⌘V to move them there. Nothing moves until you paste.")
+                SectionNote("Select files in Finder and press ⌘X, then go to another folder and press ⌘V to move them there. Nothing moves until you paste.")
             }
             Section("Good to know") {
                 Text("Changed your mind? Press Escape, or copy something else. The files stay where they are.")

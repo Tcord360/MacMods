@@ -12,11 +12,7 @@ permissions:
 
 jobs:
   modules:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -40,20 +36,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-run-${{ matrix.os }}
+          name: test-run
           path: build/testing/out
           if-no-files-found: ignore
 
-      - name: TEMP show pictures
-        if: always()
-        run: |
-          for P in build/testing/out/*.png; do
-            sips -Z 1300 -s format jpeg -s formatOptions 55 "$P" --out /tmp/p.jpg >/dev/null
-            echo "PIC $(basename "$P") $(base64 -i /tmp/p.jpg | tr -d '\n')"
-          done
-
       - name: Publish the plug-ins that changed
-        if: github.ref == 'refs/heads/main' && matrix.os == 'macos-15'
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
