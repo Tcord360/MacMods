@@ -227,7 +227,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         menu.addItem(ModMenu.item("Quit MacMod's", target: NSApp, action: #selector(NSApplication.terminate(_:)), key: "q"))
     }
 
-    @objc private func confirmUpdate() {
+    /// The update item in the menu was found by an earlier check, so check again first: a newer
+    /// release may be out by now, and you should get that one straight away.
+    @objc private func confirmUpdate() { checkForUpdates() }
+
+    private func showUpdateAlert() {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = updater.items.count == 1 ? "Install this update?" : "Install these \(updater.items.count) updates?"
@@ -243,7 +247,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
             await updater.check()
             switch updater.state {
             case .available:
-                confirmUpdate()
+                showUpdateAlert()
             case .upToDate:
                 NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
