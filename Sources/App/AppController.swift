@@ -140,6 +140,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         }
     }
 
+    /// The window that had focus when the menu bar menu opened. macOS takes focus away from it
+    /// while the menu is up and doesn't always give it back, so the menu returns it on close.
+    private var keyWindowBeforeMenu: NSWindow?
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === statusItem?.menu else { return }
+        keyWindowBeforeMenu = NSApp.isActive ? NSApp.keyWindow : nil
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === statusItem?.menu, let window = keyWindowBeforeMenu else { return }
+        keyWindowBeforeMenu = nil
+        // After the chosen item (if any) has run: if it didn't bring up another window, put the
+        // focus back where it was.
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard window.isVisible, !window.isMiniaturized else { return }
+                if let key = NSApp.keyWindow, key !== window { return }
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === statusItem?.menu else { return }
         menu.removeAllItems()
