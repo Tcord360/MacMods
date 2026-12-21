@@ -1,11 +1,40 @@
-// One-click updates for MacMod's from the GitHub "latest" release: check, download, replace this
-// copy of the app, relaunch. Settings live outside the app (UserDefaults), so they survive the swap.
+// One update button for MacMod's and every tool.
+//
+// MacMod's itself comes from the "latest" release of Tcord360/MacMod-s. Each tool's plug-in
+// comes from the "macmod" release of that tool's own repository (macscr, MacMin, MacWod,
+// PhotoSync), so a new macscr can be installed without a new MacMod's. Update installs
+// whatever is newer, then restarts. Settings live outside the app and the plug-ins
+// (UserDefaults, Application Support), so they're kept; a backup is made first anyway.
 
 import Cocoa
 
-struct AppRemoteVersion: Decodable, Equatable {
+struct HostRelease: Decodable, Equatable {
     let version: String
     let build: Int
+}
+
+struct ModuleRelease: Decodable, Equatable {
+    let id: String
+    let name: String
+    let version: String
+    let build: Int
+    let api: Int
+    let file: String
+}
+
+/// One thing the update button would install.
+struct UpdateItem: Identifiable, Equatable {
+    enum Kind: Equatable { case host(HostRelease), module(ModuleRelease) }
+    let kind: Kind
+    let title: String
+    let fromVersion: String?
+    let toVersion: String
+    var id: String {
+        switch kind {
+        case .host: return "host"
+        case .module(let m): return m.id
+        }
+    }
 }
 
 @MainActor
@@ -14,114 +43,218 @@ final class AppUpdater: ObservableObject {
         case idle
         case checking
         case upToDate
-        case available(AppRemoteVersion)
-        case downloading
-        case installing
+        case available
+        case working(String)
         case failed(String)
     }
 
-    @Published var state: State = .idle
+    @Published private(set) var state: State = .idle
+    @Published private(set) var items: [UpdateItem] = []
+    /// Tools whose plug-in couldn't be checked (offline, or not published yet).
+    @Published private(set) var checkProblems: [String] = []
 
-    private let releaseBase = "https://github.com/Tcord360/MacMod-s/releases/download/latest/"
+    private let hostBase = "https://github.com/Tcord360/MacMod-s/releases/download/latest/"
 
     let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
     let currentBuild = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
 
-    private func set(_ newState: State) async {
-        state = newState
+    /// Installed build of each tool (0 = not installed). Set by AppController.
+    var installedModule: @MainActor (String) -> (build: Int, version: String)? = { _ in nil }
+
+    var isBusy: Bool {
+        switch state {
+        case .checking, .working: return true
+        default: return false
+        }
     }
 
-    var availableVersion: AppRemoteVersion? {
-        if case .available(let remote) = state { return remote }
-        return nil
+    var summary: String {
+        items.map { item in
+            if let from = item.fromVersion { return "\(item.title) \(from) → \(item.toVersion)" }
+            return "\(item.title) \(item.toVersion) (new)"
+        }.joined(separator: "\n")
     }
 
-    private func request(_ file: String) -> URLRequest {
-        var request = URLRequest(url: URL(string: releaseBase + file)!)
+    private func request(_ url: String) -> URLRequest {
+        var request = URLRequest(url: URL(string: url)!)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.timeoutInterval = 30
         return request
     }
 
+    private func fetch<T: Decodable>(_ type: T.Type, _ url: String) async throws -> T {
+        let (data, response) = try await URLSession.shared.data(for: request(url))
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 404 { throw AppUpdateError("not published yet") }
+        guard code == 200 else { throw AppUpdateError("GitHub replied \(code)") }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    // MARK: Check
+
     func check() async {
-        switch state {
-        case .checking, .downloading, .installing: return
-        default: break
-        }
-        await set(.checking)
+        guard !isBusy else { return }
+        state = .checking
+        var found: [UpdateItem] = []
+        var problems: [String] = []
+        var hostFailed: String?
+
         do {
-            let (data, response) = try await URLSession.shared.data(for: request("version.json"))
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw AppUpdateError("GitHub didn't return version information.")
+            let host = try await fetch(HostRelease.self, hostBase + "version.json")
+            if host.build > currentBuild {
+                found.append(UpdateItem(kind: .host(host), title: "MacMod's", fromVersion: currentVersion, toVersion: host.version))
             }
-            let remote = try JSONDecoder().decode(AppRemoteVersion.self, from: data)
-            await set(remote.build > currentBuild ? .available(remote) : .upToDate)
         } catch {
-            await set(.failed("Couldn't check for updates: \(error.localizedDescription)"))
+            hostFailed = error.localizedDescription
+        }
+
+        for source in ModuleSource.all {
+            do {
+                let module = try await fetch(ModuleRelease.self, source.releaseBase + "module.json")
+                guard module.id == source.toolID, module.api == MacModAPI.version else {
+                    if module.api != MacModAPI.version { problems.append("\(source.name) needs a newer MacMod's") }
+                    continue
+                }
+                let installed = installedModule(source.toolID)
+                if module.build > (installed?.build ?? 0) {
+                    found.append(UpdateItem(kind: .module(module), title: source.name,
+                                            fromVersion: installed?.version, toVersion: module.version))
+                }
+            } catch {
+                problems.append("\(source.name): \(error.localizedDescription)")
+            }
+        }
+
+        items = found
+        checkProblems = problems
+        if !found.isEmpty {
+            state = .available
+        } else if let hostFailed, problems.count == ModuleSource.all.count {
+            state = .failed("Couldn't check for updates: \(hostFailed)")
+        } else {
+            state = .upToDate
         }
     }
 
-    func install() async {
-        let appURL = Bundle.main.bundleURL
-        let parent = appURL.deletingLastPathComponent()
+    // MARK: Install
 
-        if appURL.path.contains("/AppTranslocation/") {
-            await set(.failed("Move MacMod's to your Applications folder first, open it from there, then update."))
-            return
-        }
-        guard FileManager.default.isWritableFile(atPath: parent.path) else {
-            await set(.failed("MacMod's can't write to \(parent.path). Move it to your Applications folder and try again."))
-            return
+    /// Installs every available update (tools first, then MacMod's), then restarts.
+    func install() async {
+        guard !items.isEmpty else { return }
+        let appURL = Bundle.main.bundleURL
+        let hostItem = items.first { if case .host = $0.kind { return true }; return false }
+
+        if hostItem != nil {
+            if appURL.path.contains("/AppTranslocation/") {
+                state = .failed("Move MacMod's to your Applications folder first, open it from there, then update.")
+                return
+            }
+            guard FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path) else {
+                state = .failed("MacMod's can't write to \(appURL.deletingLastPathComponent().path). Move it to your Applications folder and try again.")
+                return
+            }
         }
 
         AppUpdater.backUpSettings()
-        await set(.downloading)
         do {
-            let (downloaded, response) = try await URLSession.shared.download(for: request("MacMods-app.zip"))
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw AppUpdateError("The download from GitHub failed.")
+            for item in items {
+                if case .module(let module) = item.kind {
+                    state = .working("Updating \(item.title)…")
+                    try await installModule(module)
+                }
             }
-
-            let work = FileManager.default.temporaryDirectory
-                .appendingPathComponent("MacModsUpdate-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-            let zip = work.appendingPathComponent("update.zip")
-            try FileManager.default.moveItem(at: downloaded, to: zip)
-
-            await set(.installing)
-            try await AppUpdater.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
-
-            let newApp = work.appendingPathComponent("MacMod's.app")
-            guard let info = NSDictionary(contentsOf: newApp.appendingPathComponent("Contents/Info.plist")),
-                  (info["CFBundleIdentifier"] as? String) == Bundle.main.bundleIdentifier
-            else { throw AppUpdateError("The downloaded update doesn't look like MacMod's.") }
-
-            try await AppUpdater.run("/usr/bin/codesign", ["--verify", "--deep", newApp.path])
-            try? await AppUpdater.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
-
-            // A small script waits for this copy to quit, swaps in the new one (restoring the old
-            // one if anything fails), reopens the app and cleans up.
-            let script = """
-            while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
-            rm -rf "$2.old"
-            if mv "$2" "$2.old" && /usr/bin/ditto "$3" "$2"; then
-                rm -rf "$2.old"
-            else
-                rm -rf "$2"; mv "$2.old" "$2"
-            fi
-            /usr/bin/open "$2"
-            rm -rf "$4"
-            """
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = ["-c", script, "macmods-update",
-                                 String(getpid()), appURL.path, newApp.path, work.path]
-            try process.run()
-            NSApp.terminate(nil)
+            if let hostItem, case .host = hostItem.kind {
+                state = .working("Updating MacMod's…")
+                try await installHostAndRestart()   // quits the app
+            } else {
+                state = .working("Restarting…")
+                AppController.shared.restart()
+            }
         } catch {
-            await set(.failed("Update failed: \(error.localizedDescription)"))
+            state = .failed("Update failed: \(error.localizedDescription)")
         }
     }
+
+    private func installModule(_ module: ModuleRelease) async throws {
+        guard let source = ModuleSource.source(module.id) else { return }
+        let fm = FileManager.default
+        let (downloaded, response) = try await URLSession.shared.download(for: request(source.releaseBase + module.file))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw AppUpdateError("The \(source.name) download from GitHub failed.")
+        }
+        let work = fm.temporaryDirectory.appendingPathComponent("MacModsModule-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let zip = work.appendingPathComponent("module.zip")
+        try fm.moveItem(at: downloaded, to: zip)
+        try await AppUpdater.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
+
+        guard let newBundle = (try fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil))
+                .first(where: { $0.pathExtension == "macmod" }),
+              let bundle = Bundle(url: newBundle),
+              bundle.object(forInfoDictionaryKey: MacModAPI.toolIDKey) as? String == module.id,
+              bundle.object(forInfoDictionaryKey: MacModAPI.infoKey) as? Int == MacModAPI.version
+        else { throw AppUpdateError("The \(source.name) download doesn't look like a MacMod's plug-in.") }
+        try await AppUpdater.run("/usr/bin/codesign", ["--verify", newBundle.path])
+        try? await AppUpdater.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newBundle.path])
+
+        // Swap it in. The running copy stays mapped in memory until the restart.
+        let dir = ModuleLoader.downloadedDir
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent("\(module.id).macmod")
+        let old = dir.appendingPathComponent("\(module.id).macmod.old")
+        try? fm.removeItem(at: old)
+        if fm.fileExists(atPath: dest.path) { try fm.moveItem(at: dest, to: old) }
+        do {
+            try fm.moveItem(at: newBundle, to: dest)
+            try? fm.removeItem(at: old)
+        } catch {
+            if fm.fileExists(atPath: old.path) { try? fm.moveItem(at: old, to: dest) }
+            throw error
+        }
+    }
+
+    private func installHostAndRestart() async throws {
+        let appURL = Bundle.main.bundleURL
+        let fm = FileManager.default
+        let (downloaded, response) = try await URLSession.shared.download(for: request(hostBase + "MacMods-app.zip"))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw AppUpdateError("The download from GitHub failed.")
+        }
+        let work = fm.temporaryDirectory.appendingPathComponent("MacModsUpdate-\(UUID().uuidString)")
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        let zip = work.appendingPathComponent("update.zip")
+        try fm.moveItem(at: downloaded, to: zip)
+        try await AppUpdater.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
+
+        let newApp = work.appendingPathComponent("MacMod's.app")
+        guard let info = NSDictionary(contentsOf: newApp.appendingPathComponent("Contents/Info.plist")),
+              (info["CFBundleIdentifier"] as? String) == Bundle.main.bundleIdentifier
+        else { throw AppUpdateError("The downloaded update doesn't look like MacMod's.") }
+        try await AppUpdater.run("/usr/bin/codesign", ["--verify", "--deep", newApp.path])
+        try? await AppUpdater.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
+
+        // Waits for this copy to quit, swaps in the new one (restoring the old one if anything
+        // fails), reopens the app and cleans up.
+        let script = """
+        while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+        rm -rf "$2.old"
+        if mv "$2" "$2.old" && /usr/bin/ditto "$3" "$2"; then
+            rm -rf "$2.old"
+        else
+            rm -rf "$2"; mv "$2.old" "$2"
+        fi
+        /usr/bin/open "$2"
+        rm -rf "$4"
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script, "macmods-update", String(getpid()), appURL.path, newApp.path, work.path]
+        try process.run()
+        NSApp.terminate(nil)
+    }
+
+    // MARK: Helpers
 
     /// Copies every tool's preferences into ~/Library/Application Support/MacMod's/Backups before
     /// an update. Settings live outside the app, so an update never touches them; this is a spare.
@@ -132,7 +265,7 @@ final class AppUpdater: ObservableObject {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let dir = backups.appendingPathComponent("before-update-\(stamp)", isDirectory: true)
         guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
-        let domains = [Bundle.main.bundleIdentifier ?? "com.tcord360.macmods"] + ModDefaults.oldApps.map { $0.bundleID }
+        let domains = [Bundle.main.bundleIdentifier ?? "com.tcord360.macmods"] + ModuleSource.all.map { $0.oldAppID }
         for domain in domains {
             if let prefs = UserDefaults.standard.persistentDomain(forName: domain) {
                 (prefs as NSDictionary).write(to: dir.appendingPathComponent("\(domain).plist"), atomically: true)

@@ -29,19 +29,27 @@ Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get
 
 ## Updates
 
-**Check for Updates** (in the menu bar icon, or Settings › General) downloads the newest build from this repository's `latest` release, swaps it in for every tool at once and restarts. Your settings stay where they are, and a backup goes to ~/Library/Application Support/MacMod's/Backups first. (The repository must be public for the in-app updater to reach the release.)
+**Check for Updates** (in the menu bar icon, or Settings › General) checks MacMod's and every tool separately and installs only what changed, then restarts. Your settings stay where they are, and a backup goes to `~/Library/Application Support/MacMod's/Backups` first.
+
+Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's repository:
+
+| Tool | Published by | Release |
+|---|---|---|
+| Dock Minimize | [MacMin](https://github.com/Tcord360/MacMin) | `macmod` |
+| Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |
+| Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
+| PhotoSync | [PhotoSync](https://github.com/Tcord360/PhotoSync) | `macmod` |
+
+So a push to macscr's `main` publishes a new Screenshots plug-in, and MacMod's update button installs just that, without a new MacMod's. MacMod's itself comes from this repository's `latest` release. Downloaded plug-ins live in `~/Library/Application Support/MacMod's/Modules`; the app also carries the newest ones from when it was built.
 
 ## Build
 
-GitHub Actions builds every push on a macOS 26 runner and publishes `main` as the `latest` release (`.github/workflows/build.yml`). To build locally on a Mac with Xcode 26: `./build.sh`, which writes `build/MacMods.dmg` and `build/MacMods-app.zip`.
+GitHub Actions builds every push on a macOS runner and publishes `main` as the `latest` release (`.github/workflows/build.yml`). To build locally: `./build.sh`, which writes `build/MacMods.dmg` and `build/MacMods-app.zip`.
 
 ```
 Sources/
-  App/            menu bar icon, Settings window, updater, launch at login
-  DockMinimize/   Dock click watcher
-  Screenshot/     capture overlay, hotkey, Google Lens chat
-  Widgets/        glass widget windows, gallery, models
-  PhotoSync/      local network receiver, Photos import, sleep helper
+  App/      menu bar icon, Settings window, plug-in loader, updater, launch at login
+  Shared/   PluginInterface.swift: the contract between MacMod's and the plug-ins
 ```
 
-Each tool implements the small `ModTool` protocol (`Sources/App/ModTool.swift`): start, stop, a status line, menu items and a Settings page.
+Each app repository has a `macmod/` folder with a small adapter (its `MacModPlugin` class) and `build_module.sh`, which compiles the app's own sources plus that adapter and the current `PluginInterface.swift` from this repository into a plug-in. Change `PluginInterface.swift` only together with `MacModAPI.version`; MacMod's ignores plug-ins built for another version.

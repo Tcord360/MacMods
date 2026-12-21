@@ -6,10 +6,12 @@ import Combine
 import ServiceManagement
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObject {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObject, MacModHost {
     static let shared = AppController()
 
-    let tools: [ModTool] = [DockTool(), ScreenshotTool(), WidgetsTool(), PhotoSyncTool()]
+    /// The loaded tool plug-ins, in menu order.
+    private(set) var tools: [MacModPlugin] = []
+    private var modules: [String: LoadedModule] = [:]
     let updater = AppUpdater()
 
     private var statusItem: NSStatusItem?
@@ -29,8 +31,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     func applicationDidFinishLaunching(_ notification: Notification) {
         if handOffToOtherInstance() { return }
         var registered: [String: Any] = [Self.showIconKey: true]
-        for tool in tools { registered[Self.enabledKey(tool.id)] = true }
+        for source in ModuleSource.all { registered[Self.enabledKey(source.toolID)] = true }
         defaults.register(defaults: registered)
+
+        modules = ModuleLoader.loadAll(host: self)
+        tools = ModuleSource.all.compactMap { modules[$0.toolID]?.plugin }
+        updater.installedModule = { [weak self] id in
+            guard let m = self?.modules[id] else { return nil }
+            return (m.build, m.version)
+        }
 
         setUpMainMenu()
         updateStatusItem()
@@ -42,6 +51,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.updater.check() }
         }
+
+        let missing = ModuleSource.all.filter { modules[$0.toolID] == nil }
+        if !missing.isEmpty { NSLog("MacMod's: not installed: \(missing.map { $0.name })") }
 
         if !defaults.bool(forKey: "didWelcome") {
             defaults.set(true, forKey: "didWelcome")
@@ -60,34 +72,39 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
 
     // MARK: Tools on and off
 
-    func isEnabled(_ tool: ModTool) -> Bool { defaults.bool(forKey: Self.enabledKey(tool.id)) }
-    func isRunning(_ tool: ModTool) -> Bool { running.contains(tool.id) }
+    /// The tools that aren't installed (no plug-in found), for Settings.
+    var missingTools: [ModuleSource] { ModuleSource.all.filter { modules[$0.toolID] == nil } }
 
-    func tool(_ id: String) -> ModTool? { tools.first { $0.id == id } }
+    func module(_ id: String) -> LoadedModule? { modules[id] }
 
-    private func startTool(_ tool: ModTool) {
-        guard !running.contains(tool.id) else { return }
-        running.insert(tool.id)
-        pendingRestart.remove(tool.id)
+    func isEnabled(_ tool: MacModPlugin) -> Bool { defaults.bool(forKey: Self.enabledKey(tool.toolID)) }
+    func isRunning(_ tool: MacModPlugin) -> Bool { running.contains(tool.toolID) }
+
+    func tool(_ id: String) -> MacModPlugin? { tools.first { $0.toolID == id } }
+
+    private func startTool(_ tool: MacModPlugin) {
+        guard !running.contains(tool.toolID) else { return }
+        running.insert(tool.toolID)
+        pendingRestart.remove(tool.toolID)
         tool.start()
     }
 
-    func setEnabled(_ tool: ModTool, _ on: Bool) {
-        defaults.set(on, forKey: Self.enabledKey(tool.id))
+    func setEnabled(_ tool: MacModPlugin, _ on: Bool) {
+        defaults.set(on, forKey: Self.enabledKey(tool.toolID))
         if on {
             startTool(tool)
-        } else if running.contains(tool.id) {
-            running.remove(tool.id)
+        } else if running.contains(tool.toolID) {
+            running.remove(tool.toolID)
             tool.stop()
             if !tool.canStopLive {
-                pendingRestart.insert(tool.id)
+                pendingRestart.insert(tool.toolID)
                 askToRestart(for: tool)
             }
         }
-        NotificationCenter.default.post(name: .macModsToolsChanged, object: tool.id)
+        NotificationCenter.default.post(name: .macModsToolsChanged, object: tool.toolID)
     }
 
-    private func askToRestart(for tool: ModTool) {
+    private func askToRestart(for tool: MacModPlugin) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "Restart MacMod's to finish turning off \(tool.title)?"
@@ -141,16 +158,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
                 if tool.needsAttention { item.badge = NSMenuItemBadge(string: "!") }
                 sub.addItem(.separator())
                 let settingsItem = ModMenu.item("\(tool.title) Settings…", target: self, action: #selector(openToolSettings(_:)))
-                settingsItem.representedObject = tool.id
+                settingsItem.representedObject = tool.toolID
                 sub.addItem(settingsItem)
                 let off = ModMenu.item("Turn Off \(tool.title)", target: self, action: #selector(toggleTool(_:)))
-                off.representedObject = tool.id
+                off.representedObject = tool.toolID
                 sub.addItem(off)
             } else {
-                sub.addItem(ModMenu.disabled(pendingRestart.contains(tool.id) ? "Off after restart" : "Off"))
+                sub.addItem(ModMenu.disabled(pendingRestart.contains(tool.toolID) ? "Off after restart" : "Off"))
                 sub.addItem(.separator())
                 let on = ModMenu.item("Turn On \(tool.title)", target: self, action: #selector(toggleTool(_:)))
-                on.representedObject = tool.id
+                on.representedObject = tool.toolID
                 sub.addItem(on)
                 item.attributedTitle = NSAttributedString(string: tool.title, attributes: [
                     .foregroundColor: NSColor.secondaryLabelColor,
@@ -161,16 +178,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
             menu.addItem(item)
         }
 
+        for source in missingTools {
+            let item = ModMenu.item("\(source.name) (not installed)", target: self, action: #selector(openGeneralSettings))
+            item.image = NSImage(systemSymbolName: source.symbol, accessibilityDescription: source.name)
+            menu.addItem(item)
+        }
+
         menu.addItem(.separator())
         switch updater.state {
-        case .available(let remote):
-            menu.addItem(ModMenu.item("Update to \(remote.version) and Restart", target: self, action: #selector(installUpdate)))
+        case .available:
+            let n = updater.items.count
+            let item = ModMenu.item(n == 1 ? "Update \(updater.items[0].title) and Restart…" : "Install \(n) Updates and Restart…",
+                                    target: self, action: #selector(confirmUpdate))
+            item.toolTip = updater.summary
+            menu.addItem(item)
         case .checking:
             menu.addItem(ModMenu.disabled("Checking for Updates…"))
-        case .downloading:
-            menu.addItem(ModMenu.disabled("Downloading Update…"))
-        case .installing:
-            menu.addItem(ModMenu.disabled("Installing Update…"))
+        case .working(let message):
+            menu.addItem(ModMenu.disabled(message))
         default:
             menu.addItem(ModMenu.item("Check for Updates…", target: self, action: #selector(checkForUpdates)))
         }
@@ -178,35 +203,44 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         menu.addItem(ModMenu.item("Quit MacMod's", target: NSApp, action: #selector(NSApplication.terminate(_:)), key: "q"))
     }
 
-    @objc private func installUpdate() {
-        Task { await updater.install() }
+    @objc private func confirmUpdate() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = updater.items.count == 1 ? "Install this update?" : "Install these \(updater.items.count) updates?"
+        alert.informativeText = updater.summary + "\n\nMacMod's restarts afterwards. Your settings are kept."
+        alert.addButton(withTitle: "Update and Restart")
+        alert.addButton(withTitle: "Later")
+        if alert.runModal() == .alertFirstButtonReturn { Task { await updater.install() } }
     }
 
-    /// Checks from the menu bar and reports the result in a small alert.
+    /// Checks MacMod's and every tool, and reports the result in a small alert.
     @objc private func checkForUpdates() {
         Task {
             await updater.check()
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
             switch updater.state {
-            case .available(let remote):
-                alert.messageText = "MacMod's \(remote.version) is available"
-                alert.informativeText = "You have \(updater.currentVersion). The update covers every tool. MacMod's restarts afterwards and keeps all your settings."
-                alert.addButton(withTitle: "Update and Restart")
-                alert.addButton(withTitle: "Later")
-                if alert.runModal() == .alertFirstButtonReturn { await updater.install() }
-                return
+            case .available:
+                confirmUpdate()
             case .upToDate:
-                alert.messageText = "MacMod's is up to date"
-                alert.informativeText = "You have the latest version, \(updater.currentVersion)."
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = "Everything is up to date"
+                var lines = ["MacMod's \(updater.currentVersion)"]
+                for tool in tools {
+                    if let m = modules[tool.toolID] { lines.append("\(tool.title) \(m.version)") }
+                }
+                if !updater.checkProblems.isEmpty { lines.append("\nCouldn't check: " + updater.checkProblems.joined(separator: "; ")) }
+                alert.informativeText = lines.joined(separator: "\n")
+                alert.runModal()
             case .failed(let message):
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = "Couldn't check for updates"
                 alert.informativeText = message
+                alert.runModal()
             default:
-                return
+                break
             }
-            alert.runModal()
         }
     }
 
@@ -226,6 +260,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     // MARK: Settings window
 
     /// Opens Settings on a tool's page, or on General when `tool` is nil.
+    func openSettings(toolID: String?) { openSettings(tool: toolID) }
+
     func openSettings(tool id: String?) {
         if settings == nil {
             settings = SettingsWindowController(controller: self)
@@ -234,7 +270,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     }
 
     func settingsWindowWillClose() {
-        tools.forEach { $0.settingsWindowWillClose() }
+        tools.forEach { $0.settingsWindowWillClose?() }
     }
 
     // MARK: Launch at login
@@ -297,9 +333,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     /// The stand-alone apps would clash with MacMod's (same shortcut, same Dock clicks,
     /// same photo receiver), so offer to quit any that are running.
     private func quitOldStandaloneApps() {
-        let runningOld = ModDefaults.oldApps.compactMap { old -> (NSRunningApplication, String)? in
-            guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: old.bundleID).first else { return nil }
-            return (app, old.name)
+        let runningOld = ModuleSource.all.compactMap { old -> (NSRunningApplication, String)? in
+            guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: old.oldAppID).first else { return nil }
+            return (app, old.oldAppName)
         }
         guard !runningOld.isEmpty else { return }
         let names = runningOld.map { $0.1 }

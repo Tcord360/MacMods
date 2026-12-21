@@ -1,0 +1,29 @@
+import Foundation
+
+/// The tools MacMod's knows about: where each plug-in comes from, in menu order.
+/// Each tool's plug-in is built and released by that app's own repository (its "macmod" release).
+struct ModuleSource {
+    let toolID: String
+    let name: String
+    let symbol: String
+    /// GitHub owner/repo that publishes the plug-in.
+    let repo: String
+    /// Bundle identifier of the stand-alone app this tool replaces.
+    let oldAppID: String
+    let oldAppName: String
+
+    var releaseBase: String { "https://github.com/\(repo)/releases/download/macmod/" }
+
+    static let all: [ModuleSource] = [
+        ModuleSource(toolID: "dock", name: "Dock Minimize", symbol: "dock.arrow.down.rectangle",
+                     repo: "Tcord360/MacMin", oldAppID: "local.dockminimize", oldAppName: "Dock Minimize"),
+        ModuleSource(toolID: "screenshot", name: "Screenshots", symbol: "camera.viewfinder",
+                     repo: "Tcord360/macscr", oldAppID: "com.tcord360.macscr", oldAppName: "macscr"),
+        ModuleSource(toolID: "widgets", name: "Desktop Widgets", symbol: "square.grid.2x2",
+                     repo: "Tcord360/MacWod", oldAppID: "com.tcord360.macwod", oldAppName: "MacWod"),
+        ModuleSource(toolID: "photosync", name: "PhotoSync", symbol: "arrow.triangle.2.circlepath.camera",
+                     repo: "Tcord360/PhotoSync", oldAppID: "com.photosync.mac", oldAppName: "PhotoSync"),
+    ]
+
+    static func source(_ id: String) -> ModuleSource? { all.first { $0.toolID == id } }
+}

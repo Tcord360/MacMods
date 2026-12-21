@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds a universal (Apple silicon + Intel) "MacMod's.app", plus a zip and a dmg, into ./build.
-# Needs Xcode 26 (for the macOS 26 Liquid Glass used by Desktop Widgets).
+# Needs Xcode. The tools themselves are plug-ins built by their own repositories.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -27,7 +27,23 @@ cp Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.$BUILD" "$APP/Contents/Info.plist"
 echo "==> Version 1.0.$BUILD (build $BUILD)"
 
-cp Resources/photosync-sleephelper.sh "$APP/Contents/Resources/"
+# Built-in tools: the newest plug-in each app's repository has published ("macmod" release).
+# MacMod's can update each one on its own later; a missing one can be installed from Settings.
+mkdir -p "$APP/Contents/PlugIns"
+while read -r REPO FILE; do
+  URL="https://github.com/$REPO/releases/download/macmod"
+  if curl -fsSL "$URL/$FILE" -o "build/obj/$FILE"; then
+    ditto -x -k "build/obj/$FILE" "$APP/Contents/PlugIns/"
+    echo "==> Built in: $REPO $(curl -fsSL "$URL/module.json" || true)"
+  else
+    echo "::warning::No MacMod's plug-in published yet by $REPO; leaving it out"
+  fi
+done <<'LIST'
+Tcord360/MacMin DockMinimize.macmod.zip
+Tcord360/macscr Screenshots.macmod.zip
+Tcord360/MacWod DesktopWidgets.macmod.zip
+Tcord360/PhotoSync PhotoSync.macmod.zip
+LIST
 
 echo "==> Icon"
 xcrun swift Scripts/make_icon.swift build/AppIcon.iconset

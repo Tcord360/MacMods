@@ -21,10 +21,24 @@ struct GeneralSettingsView: View {
                 ForEach(app.tools.indices, id: \.self) { i in
                     ToolRow(tool: app.tools[i], app: app, tick: tick)
                 }
+                ForEach(app.missingTools, id: \.toolID) { source in
+                    HStack(spacing: 12) {
+                        Image(systemName: source.symbol)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.name).font(.body.weight(.medium))
+                            Text("Not installed. Check for Updates downloads it from \(source.repo).")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                }
             } header: {
                 Text("Tools")
             } footer: {
-                Text("Each tool has its own page above, and its own submenu in the menu bar icon.")
+                Text("Each tool is a plug-in that its own app's repository publishes, so it can be updated on its own. Each has a page above and a submenu in the menu bar icon.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -82,7 +96,7 @@ struct GeneralSettingsView: View {
 }
 
 private struct ToolRow: View {
-    let tool: ModTool
+    let tool: MacModPlugin
     @ObservedObject var app: AppController
     let tick: Int
 
@@ -96,7 +110,12 @@ private struct ToolRow: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill((on ? Color.accentColor : Color.secondary).opacity(0.14)))
             VStack(alignment: .leading, spacing: 2) {
-                Text(tool.title).font(.body.weight(.medium))
+                HStack(spacing: 6) {
+                    Text(tool.title).font(.body.weight(.medium))
+                    if let m = app.module(tool.toolID) {
+                        Text(m.version).font(.caption).foregroundStyle(.tertiary)
+                    }
+                }
                 Text(tool.blurb).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 status(on: on)
@@ -107,7 +126,7 @@ private struct ToolRow: View {
                 .labelsHidden()
         }
         .padding(.vertical, 2)
-        .id("\(tool.id)-\(tick)")
+        .id("\(tool.toolID)-\(tick)")
     }
 
     @ViewBuilder private func status(on: Bool) -> some View {
@@ -115,7 +134,7 @@ private struct ToolRow: View {
             Label(tool.statusText, systemImage: tool.needsAttention ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(tool.needsAttention ? Color.orange : Color.green)
-        } else if app.pendingRestart.contains(tool.id) {
+        } else if app.pendingRestart.contains(tool.toolID) {
             Label("Stops after a restart", systemImage: "arrow.clockwise.circle")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
@@ -169,23 +188,30 @@ struct UpdateHeader: View {
             }
 
             switch updater.state {
-            case .available(let remote):
+            case .available:
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(updater.items) { item in
+                        Label(item.fromVersion.map { "\(item.title) \($0) → \(item.toVersion)" } ?? "\(item.title) \(item.toVersion) (new)",
+                              systemImage: "arrow.down.circle")
+                            .font(.callout)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
                     Task { await updater.install() }
                 } label: {
-                    Label("Update to \(remote.version)", systemImage: "arrow.down.circle.fill")
+                    Label(updater.items.count == 1 ? "Update and Restart" : "Install \(updater.items.count) Updates and Restart",
+                          systemImage: "arrow.down.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                Text("Downloads, installs and reopens by itself. Your settings are kept.")
+                Text("Only what changed is downloaded. MacMod's restarts by itself and keeps your settings.")
                     .font(.caption).foregroundStyle(.secondary)
             case .checking:
-                status("Checking for updates…")
-            case .downloading:
-                status("Downloading update…")
-            case .installing:
-                status("Installing and reopening…")
+                status("Checking MacMod's and every tool…")
+            case .working(let message):
+                status(message)
             case .failed(let message):
                 checkButton("Try Again")
                 Text(message)
@@ -193,8 +219,13 @@ struct UpdateHeader: View {
                     .fixedSize(horizontal: false, vertical: true)
             case .upToDate:
                 checkButton("Check for Updates")
-                Label("You're on the latest version.", systemImage: "checkmark.circle.fill")
+                Label("MacMod's and all tools are up to date.", systemImage: "checkmark.circle.fill")
                     .font(.caption).foregroundStyle(.green)
+                if !updater.checkProblems.isEmpty {
+                    Text("Couldn't check: " + updater.checkProblems.joined(separator: "; "))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             case .idle:
                 checkButton("Check for Updates")
             }

@@ -26,7 +26,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             let pane = ToolPaneController(tool: tool, app: controller)
             let item = NSTabViewItem(viewController: pane)
             item.label = tool.title
-            item.identifier = tool.id
+            item.identifier = tool.toolID
             item.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.title)
             tabs.addTabViewItem(item)
         }
@@ -85,12 +85,12 @@ extension Array {
 /// A tool's page: its own settings while it's on, a short "turned off" note while it's off.
 @MainActor
 final class ToolPaneController: NSViewController {
-    private let tool: ModTool
+    private let tool: MacModPlugin
     private unowned let app: AppController
     private var child: NSViewController?
     private var observer: NSObjectProtocol?
 
-    init(tool: ModTool, app: AppController) {
+    init(tool: MacModPlugin, app: AppController) {
         self.tool = tool
         self.app = app
         super.init(nibName: nil, bundle: nil)
@@ -103,7 +103,7 @@ final class ToolPaneController: NSViewController {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 540, height: 560))
         observer = NotificationCenter.default.addObserver(forName: .macModsToolsChanged, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self, (note.object as? String) == self.tool.id else { return }
+                guard let self, (note.object as? String) == self.tool.toolID else { return }
                 self.reload()
                 (self.parent as? SettingsTabController)?.fitWindow(animated: true)
             }
@@ -143,7 +143,7 @@ final class ToolPaneController: NSViewController {
 
 /// Shown on a tool's page while the tool is off.
 struct ToolOffView: View {
-    let tool: ModTool
+    let tool: MacModPlugin
     let app: AppController
 
     var body: some View {
@@ -156,7 +156,7 @@ struct ToolOffView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
-            if app.pendingRestart.contains(tool.id) {
+            if app.pendingRestart.contains(tool.toolID) {
                 Text("It stops completely after MacMod's restarts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
