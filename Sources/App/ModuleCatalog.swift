@@ -26,6 +26,10 @@ struct ModuleSource {
         // No stand-alone app came before this one; its plug-in's own defaults domain stands in.
         ModuleSource(toolID: "wifi", name: "Wi-Fi Switcher", symbol: "wifi",
                      repo: "Tcord360/MacWifi", oldAppID: "com.tcord360.macmods.wifi", oldAppName: "Wi-Fi Switcher"),
+        ModuleSource(toolID: "keepawake", name: "Keep Awake", symbol: "cup.and.saucer",
+                     repo: "Tcord360/MacAwake", oldAppID: "com.tcord360.macmods.keepawake", oldAppName: "Keep Awake"),
+        ModuleSource(toolID: "audio", name: "Audio Switcher", symbol: "speaker.wave.2",
+                     repo: "Tcord360/MacAudio", oldAppID: "com.tcord360.macmods.audio", oldAppName: "Audio Switcher"),
     ]
 
     static func source(_ id: String) -> ModuleSource? { all.first { $0.toolID == id } }

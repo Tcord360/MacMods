@@ -44,6 +44,8 @@ Tcord360/macscr Screenshots.macmod.zip
 Tcord360/MacWod DesktopWidgets.macmod.zip
 Tcord360/PhotoSync PhotoSync.macmod.zip
 Tcord360/MacWifi WifiSwitcher.macmod.zip
+Tcord360/MacAwake KeepAwake.macmod.zip
+Tcord360/MacAudio AudioSwitcher.macmod.zip
 LIST
 
 echo "==> Icon"

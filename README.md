@@ -9,6 +9,8 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
 | **PhotoSync** | Receives photos from the PhotoSync Android app over Wi-Fi and adds them to Photos. | [PhotoSync](https://github.com/Tcord360/PhotoSync) (Mac app) |
 | **Wi-Fi Switcher** | Joins your home Wi-Fi whenever it's in range, and your phone's hotspot when there's no other Wi-Fi. | new, [MacWifi](https://github.com/Tcord360/MacWifi) |
+| **Keep Awake** | Keeps your Mac from going to sleep while it's on. | new, [MacAwake](https://github.com/Tcord360/MacAwake) |
+| **Audio Switcher** | Switches the Mac's sound output and input devices from the menu bar. | new, [MacAudio](https://github.com/Tcord360/MacAudio) |
 
 ## Install
 
@@ -41,6 +43,8 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
 | PhotoSync | [PhotoSync](https://github.com/Tcord360/PhotoSync) | `macmod` |
 | Wi-Fi Switcher | [MacWifi](https://github.com/Tcord360/MacWifi) | `macmod` |
+| Keep Awake | [MacAwake](https://github.com/Tcord360/MacAwake) | `macmod` |
+| Audio Switcher | [MacAudio](https://github.com/Tcord360/MacAudio) | `macmod` |
 
 So a push to macscr's `main` publishes a new Screenshots plug-in, and MacMod's update button installs just that, without a new MacMod's. MacMod's itself comes from this repository's `latest` release. Downloaded plug-ins live in `~/Library/Application Support/MacMod's/Modules`; the app also carries the newest ones from when it was built.
 
