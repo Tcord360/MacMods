@@ -1,24 +1,3 @@
-    private var observer: NSObjectProtocol?
-
-    init() {
-        super.init(nibName: nil, bundle: nil)
-        title = "Screenshots"
-    }
-
-    override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 520))
-        buildUI()
-        refresh()
-        observer = NotificationCenter.default.addObserver(forName: ShotSettings.didChange, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        }
-    }
-
-    override func viewWillDisappear() {
-        super.viewWillDisappear()
-        stopRecording()
-    }
-
 import Cocoa
 
 /// Button that records a keyboard shortcut when clicked.

@@ -40,7 +40,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
 
         Task { await updater.check() }
         updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.updater.check() } }
+            Task { @MainActor in await self?.updater.check() }
         }
 
         if !defaults.bool(forKey: "didWelcome") {
