@@ -144,9 +144,29 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     /// while the menu is up and doesn't always give it back, so the menu returns it on close.
     private var keyWindowBeforeMenu: NSWindow?
 
+    /// The focused window when MacMod's last lost focus, and when. Clicking the menu bar icon can
+    /// take focus away just before the menu opens.
+    private var lastKeyWindow: (window: NSWindow, at: Date)?
+
+    func applicationWillResignActive(_ notification: Notification) {
+        lastKeyWindow = NSApp.keyWindow.map { ($0, Date()) }
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === statusItem?.menu else { return }
-        keyWindowBeforeMenu = NSApp.isActive ? NSApp.keyWindow : nil
+        if NSApp.isActive {
+            keyWindowBeforeMenu = NSApp.keyWindow
+        } else if let last = lastKeyWindow, Date().timeIntervalSince(last.at) < 1, last.window.isVisible {
+            keyWindowBeforeMenu = last.window
+        } else {
+            keyWindowBeforeMenu = nil
+        }
+        // Opening the menu can hand focus to the app behind, whose windows then cover this one.
+        // Keep the window on top while the menu is open.
+        if let window = keyWindowBeforeMenu, window.level == .normal {
+            window.level = .floating
+            window.orderFrontRegardless()
+        }
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -156,6 +176,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         // focus back where it was.
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
+                if window.level == .floating { window.level = .normal }
                 guard window.isVisible, !window.isMiniaturized else { return }
                 if let key = NSApp.keyWindow, key !== window { return }
                 NSApp.activate(ignoringOtherApps: true)
