@@ -52,13 +52,26 @@ iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 # Sign with a stable certificate when CI provides one (keeps permissions across updates);
 # otherwise ad-hoc, but with a fixed designated requirement (the bundle identifier) instead of
 # the default per-build hash, so macOS sees every build as the same app.
-if [ -n "${SIGN_IDENTITY:-}" ] && codesign --force --deep --sign "$SIGN_IDENTITY" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} "$APP"; then
+# Nested plug-ins are signed one by one first (inside out), then the app without --deep.
+sign_all() {  # $1 = identity, rest = extra args for the app itself
+  local id="$1"; shift
+  for P in "$APP"/Contents/PlugIns/*.macmod; do
+    [ -e "$P" ] || continue
+    xattr -cr "$P"
+    codesign --force --sign "$id" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} "$P" || return 1
+  done
+  codesign --force --sign "$id" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} "$@" "$APP"
+}
+for P in "$APP"/Contents/PlugIns/*.macmod; do
+  [ -e "$P" ] && { codesign --verify --verbose=4 "$P" 2>&1 || echo "::warning::Downloaded plug-in $(basename "$P") did not verify as-is (re-signing it)"; }
+done
+if [ -n "${SIGN_IDENTITY:-}" ] && sign_all "$SIGN_IDENTITY"; then
   echo "==> Signed with certificate $SIGN_IDENTITY"
 else
   [ -n "${SIGN_IDENTITY:-}" ] && echo "::warning::Certificate signing failed, falling back to ad-hoc"
-  codesign --force --deep --sign - --requirements '=designated => identifier "com.tcord360.macmods"' "$APP"
+  sign_all - --requirements '=designated => identifier "com.tcord360.macmods"'
 fi
-codesign --verify --verbose "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
 
 ditto -c -k --keepParent "$APP" build/MacMods-app.zip
 
