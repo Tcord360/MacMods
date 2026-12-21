@@ -421,10 +421,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         return true
     }
 
+    /// Quits and opens MacMod's again. The new copy is opened only once this one has fully quit:
+    /// opening it while this one is still shutting down just brings this one forward, and then
+    /// nothing is left running.
     func restart() {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        let script = """
+        i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+        /usr/bin/open "$0"
+        """
+        process.arguments = ["-c", script, Bundle.main.bundlePath, String(getpid())]
         try? process.run()
         NSApp.terminate(nil)
     }
