@@ -1,6 +1,6 @@
 // One update button for MacMod's and every tool.
 //
-// MacMod's itself comes from the "latest" release of Tcord360/MacMod-s. Each tool's plug-in
+// MacMod's itself comes from the "latest" release of Tcord360/MacMods. Each tool's plug-in
 // comes from the "macmod" release of that tool's own repository (macscr, MacMin, MacWod,
 // PhotoSync), so a new macscr can be installed without a new MacMod's. Update installs
 // whatever is newer, then restarts. Settings live outside the app and the plug-ins
@@ -53,7 +53,7 @@ final class AppUpdater: ObservableObject {
     /// Tools whose plug-in couldn't be checked (offline, or not published yet).
     @Published private(set) var checkProblems: [String] = []
 
-    private let hostBase = "https://github.com/Tcord360/MacMod-s/releases/download/latest/"
+    private let hostBase = "https://github.com/Tcord360/MacMods/releases/download/latest/"
 
     let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
     let currentBuild = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
