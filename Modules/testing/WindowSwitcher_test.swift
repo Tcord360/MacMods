@@ -10,13 +10,13 @@ MainActor.assumeIsolated {
     for name in ["One", "Two", "Three"] { try! Data("Window \(name)".utf8).write(to: folder.appendingPathComponent("\(name).txt")) }
 
     /// The app in front and the title of its focused window.
-    func front() -> String {
+    @MainActor func front() -> String {
         guard let app = NSWorkspace.shared.frontmostApplication else { return "none" }
         let window: AXUIElement? = AX.value(AX.app(app.processIdentifier), kAXFocusedWindowAttribute)
         let title: String = window.flatMap { AX.value($0, kAXTitleAttribute) } ?? ""
         return "\(app.localizedName ?? "?"): \(title)"
     }
-    func comesFront(_ text: String) -> Bool { Test.wait(upTo: 4) { front().contains(text) } }
+    @MainActor func comesFront(_ text: String) -> Bool { Test.wait(upTo: 4) { front().contains(text) } }
 
     let tool = WindowSwitcherTool()
     tool.start()
@@ -32,9 +32,9 @@ MainActor.assumeIsolated {
     }
     print("Start: \(front())")
 
-    func holdOption() { Test.key(58, .maskAlternate, down: true) }
-    func releaseOption() { Test.key(58, [], down: false) }
-    func tab(_ extra: CGEventFlags = []) { Test.press(48, CGEventFlags.maskAlternate.union(extra)) }
+    @MainActor func holdOption() { Test.key(58, .maskAlternate, down: true) }
+    @MainActor func releaseOption() { Test.key(58, [], down: false) }
+    @MainActor func tab(_ extra: CGEventFlags = []) { Test.press(48, CGEventFlags.maskAlternate.union(extra)) }
 
     // A quick ⌥Tab: the window before this one, in the same app.
     holdOption(); tab(); releaseOption()

@@ -16,7 +16,7 @@ for TEST in Modules/testing/*_test.swift; do
   cp "$TEST" "build/testing/$DIR/main.swift"   # top-level code has to be in main.swift
   xcrun -sdk macosx swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name "${DIR}Test" \
     Modules/"$DIR"/*.swift Modules/Shared/*.swift Sources/Shared/PluginInterface.swift \
-    Modules/testing/TestSupport.swift "build/testing/$DIR/main.swift" -o "build/testing/$DIR/test"
+    Modules/testing/TestSupport.swift "build/testing/$DIR/main.swift" -o "build/testing/$DIR/test" || { FAILED=1; continue; }
   "build/testing/$DIR/test" "$OUT" 2>&1 | tee "$OUT/$DIR.log" || FAILED=1
 done
 exit $FAILED

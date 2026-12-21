@@ -28,14 +28,14 @@ MainActor.assumeIsolated {
     }, userInfo: nil)!
     CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, watcher, 0), .commonModes)
 
-    func scroll(_ lines: Int32, unit: CGScrollEventUnit = .line) -> (lines: Int64, fixed: Double, points: Int64)? {
+    @MainActor func scroll(_ lines: Int32, unit: CGScrollEventUnit = .line) -> (lines: Int64, fixed: Double, points: Int64)? {
         Seen.wheel = []
         CGEvent(scrollWheelEvent2Source: nil, units: unit, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)?
             .post(tap: .cghidEventTap)
         _ = Test.wait(upTo: 2) { !Seen.wheel.isEmpty }
         return Seen.wheel.first
     }
-    func click(_ button: Int64) {
+    @MainActor func click(_ button: Int64) {
         Seen.sideButtons = 0
         Seen.keys = []
         for type in [CGEventType.otherMouseDown, .otherMouseUp] {

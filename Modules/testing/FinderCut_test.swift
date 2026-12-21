@@ -11,12 +11,12 @@ MainActor.assumeIsolated {
     for dir in [from, to] { try! fm.createDirectory(at: dir, withIntermediateDirectories: true) }
     for name in ["a.txt", "b.txt", "c.txt"] { try! Data(name.utf8).write(to: from.appendingPathComponent(name)) }
 
-    func isIn(_ dir: URL, _ name: String) -> Bool { fm.fileExists(atPath: dir.appendingPathComponent(name).path) }
-    func show(_ dir: URL) {
+    @MainActor func isIn(_ dir: URL, _ name: String) -> Bool { fm.fileExists(atPath: dir.appendingPathComponent(name).path) }
+    @MainActor func show(_ dir: URL) {
         print(Test.script("tell application \"Finder\"\nactivate\nclose every window\nopen (POSIX file \"\(dir.path)\" as alias)\nend tell"))
         Test.wait(1.5)
     }
-    func select(_ names: [String]) {
+    @MainActor func select(_ names: [String]) {
         let list = names.map { "(POSIX file \"\(from.path)/\($0)\" as alias)" }.joined(separator: ", ")
         print(Test.script("tell application \"Finder\" to select {\(list)}"))
         Test.wait(0.7)
