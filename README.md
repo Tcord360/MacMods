@@ -5,6 +5,9 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | Tool | What it does | Was |
 |---|---|---|
 | **Dock Minimize** | Click the Dock icon of the app you're already using and its windows minimize. | [MacMin](https://github.com/Tcord360/MacMin) |
+| **Finder Cut & Paste** | ⌘X on files in Finder and ⌘V in another folder moves them. | new, [Modules/FinderCut](Modules/FinderCut) |
+| **Mouse Tools** | A scroll direction for the mouse wheel that's separate from the trackpad's, even scroll steps, and side buttons that go back and forward. | new, [Modules/MouseTools](Modules/MouseTools) |
+| **Window Switcher** | Hold ⌥ and press Tab to switch between all open windows, with previews. | new, [Modules/WindowSwitcher](Modules/WindowSwitcher) |
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
 | **DropDroid** | Receives photos from the DropDroid Android app over Wi-Fi and adds them to Photos. | [PhotoSync](https://github.com/Tcord360/PhotoSync) (Mac app) |
@@ -19,8 +22,8 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 2. Open it the first time with right-click → **Open** (it's not notarized). If macOS still blocks it: System Settings → Privacy & Security → **Open Anyway**, or run `xattr -cr "/Applications/MacMod's.app"`.
 3. If the old apps are running, MacMod's offers to quit them. Then delete them from Applications and from System Settings → General → Login Items.
 4. Give MacMod's the permissions the tools need (Settings › General lists them):
-   - **Accessibility** for Dock Minimize
-   - **Screen & System Audio Recording** for Screenshots
+   - **Accessibility** for Dock Minimize, Finder Cut & Paste, Mouse Tools and Window Switcher
+   - **Screen & System Audio Recording** for Screenshots, and for the previews in Window Switcher
    - Photos and Local Network for DropDroid, Location for the weather widget and Wi-Fi Switcher (macOS asks when needed)
 
 Your settings come along: each tool keeps reading the preferences of the app it used to be (shortcut, widget layout, weather city, inbox folder, sleep sync). DropDroid (called PhotoSync before) keeps its paired phones and history in `~/Library/Application Support/PhotoSync`, so **the Android app keeps working without re-pairing**.
@@ -35,11 +38,14 @@ Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get
 
 **Check for Updates** (in the menu bar icon, or Settings › General) checks MacMod's and every tool separately and installs only what changed, then restarts. Your settings stay where they are, and a backup goes to `~/Library/Application Support/MacMod's/Backups` first.
 
-Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's repository:
+Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's repository, or from the `Modules` folder here:
 
 | Tool | Published by | Release |
 |---|---|---|
 | Dock Minimize | [MacMin](https://github.com/Tcord360/MacMin) | `macmod` |
+| Finder Cut & Paste | this repository | `macmod-findercut` |
+| Mouse Tools | this repository | `macmod-mouse` |
+| Window Switcher | this repository | `macmod-windowswitcher` |
 | Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |
 | Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
 | DropDroid | [PhotoSync](https://github.com/Tcord360/PhotoSync) | `macmod` |
@@ -58,6 +64,11 @@ GitHub Actions builds every push on a macOS runner and publishes `main` as the `
 Sources/
   App/      menu bar icon, Settings window, plug-in loader, updater, launch at login
   Shared/   PluginInterface.swift: the contract between MacMod's and the plug-ins
+Modules/    tools that live in this repository, one folder each
+  Shared/   code they have in common
+  testing/  tests that press real keys and move real files and windows, on GitHub's Mac
 ```
+
+A tool in `Modules` is its Swift files plus a `module.conf`. `Modules/build_module.sh <folder>` builds one. On `main`, `.github/workflows/modules.yml` tests them and publishes each one that changed to its own release.
 
 Each app repository has a `macmod/` folder with a small adapter (its `MacModPlugin` class) and `build_module.sh`, which compiles the app's own sources plus that adapter and the current `PluginInterface.swift` from this repository into a plug-in. Change `PluginInterface.swift` only together with `MacModAPI.version`; MacMod's ignores plug-ins built for another version.

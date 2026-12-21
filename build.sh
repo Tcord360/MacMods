@@ -50,6 +50,13 @@ Tcord360/MacCloud CloudDrives.macmod.zip
 Tcord360/MacClip ClipboardSync.macmod.zip
 LIST
 
+# The tools that live in this repository.
+for CONF in Modules/*/module.conf; do
+  DIR="$(basename "$(dirname "$CONF")")"
+  ./Modules/build_module.sh "$DIR"
+  ditto "build/modules/$DIR/$DIR.macmod" "$APP/Contents/PlugIns/$DIR.macmod"
+done
+
 echo "==> Icon"
 xcrun swift Scripts/make_icon.swift build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"

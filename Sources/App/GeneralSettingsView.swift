@@ -20,13 +20,13 @@ struct GeneralSettingsView: View {
             Section("Permissions") {
                 PermissionRow(
                     title: "Accessibility",
-                    detail: "Needed by Dock Minimize",
+                    detail: "Needed by Dock Minimize, Finder Cut & Paste, Mouse Tools and Window Switcher",
                     granted: AXIsProcessTrusted(),
                     url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
                     tick: tick)
                 PermissionRow(
                     title: "Screen Recording",
-                    detail: "Needed by Screenshots",
+                    detail: "Needed by Screenshots, and by Window Switcher for previews",
                     granted: CGPreflightScreenCaptureAccess(),
                     url: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
                     tick: tick)
