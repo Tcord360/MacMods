@@ -161,12 +161,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         } else {
             keyWindowBeforeMenu = nil
         }
-        // Opening the menu can hand focus to the app behind, whose windows then cover this one.
-        // Keep the window on top while the menu is open.
-        if let window = keyWindowBeforeMenu, window.level == .normal {
-            window.level = .floating
-            window.orderFrontRegardless()
-        }
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -176,7 +170,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         // focus back where it was.
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                if window.level == .floating { window.level = .normal }
                 guard window.isVisible, !window.isMiniaturized else { return }
                 if let key = NSApp.keyWindow, key !== window { return }
                 NSApp.activate(ignoringOtherApps: true)

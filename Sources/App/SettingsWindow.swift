@@ -45,11 +45,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         tabs.selectedTabViewItemIndex = index
         tabs.fitWindow(animated: false)
         if !window.isVisible { window.center() }
+        // A menu bar-only app's windows drop behind other apps' windows whenever focus moves
+        // (opening any menu bar icon's menu does that). While Settings is open, MacMod's acts as a
+        // normal app (with a Dock icon), so its window stays put like any other app's.
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
         controller?.settingsWindowWillClose()
     }
 }
