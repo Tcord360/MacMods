@@ -27,3 +27,8 @@ struct ModuleSource {
 
     static func source(_ id: String) -> ModuleSource? { all.first { $0.toolID == id } }
 }
+
+extension Notification.Name {
+    /// Posted when a tool is turned on or off.
+    static let macModsToolsChanged = Notification.Name("MacModsToolsChanged")
+}
