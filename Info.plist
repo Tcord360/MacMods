@@ -29,9 +29,9 @@
     <key>NSAppleEventsUsageDescription</key>
     <string>Desktop Widgets uses this to switch Dark Mode and to show and control what's playing in Music or Spotify.</string>
     <key>NSLocationUsageDescription</key>
-    <string>Desktop Widgets uses your location to show the local weather.</string>
+    <string>Desktop Widgets uses your location to show the local weather. Wi-Fi Switcher needs Location Services because macOS only shows Wi-Fi network names to apps that have it.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Desktop Widgets uses your location to show the local weather.</string>
+    <string>Desktop Widgets uses your location to show the local weather. Wi-Fi Switcher needs Location Services because macOS only shows Wi-Fi network names to apps that have it.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>PhotoSync adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
     <key>NSPhotoLibraryUsageDescription</key>

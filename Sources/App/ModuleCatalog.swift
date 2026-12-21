@@ -23,6 +23,9 @@ struct ModuleSource {
                      repo: "Tcord360/MacWod", oldAppID: "com.tcord360.macwod", oldAppName: "MacWod"),
         ModuleSource(toolID: "photosync", name: "PhotoSync", symbol: "arrow.triangle.2.circlepath.camera",
                      repo: "Tcord360/PhotoSync", oldAppID: "com.photosync.mac", oldAppName: "PhotoSync"),
+        // No stand-alone app came before this one; its plug-in's own defaults domain stands in.
+        ModuleSource(toolID: "wifi", name: "Wi-Fi Switcher", symbol: "wifi",
+                     repo: "Tcord360/MacWifi", oldAppID: "com.tcord360.macmods.wifi", oldAppName: "Wi-Fi Switcher"),
     ]
 
     static func source(_ id: String) -> ModuleSource? { all.first { $0.toolID == id } }
