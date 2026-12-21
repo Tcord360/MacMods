@@ -8,6 +8,7 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
 | **PhotoSync** | Receives photos from the PhotoSync Android app over Wi-Fi and adds them to Photos. | [PhotoSync](https://github.com/Tcord360/PhotoSync) (Mac app) |
+| **Wi-Fi Switcher** | Joins your home Wi-Fi whenever it's in range, and your phone's hotspot when there's no other Wi-Fi. | new, [MacWifi](https://github.com/Tcord360/MacWifi) |
 
 ## Install
 
@@ -17,7 +18,7 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 4. Give MacMod's the permissions the tools need (Settings › General lists them):
    - **Accessibility** for Dock Minimize
    - **Screen & System Audio Recording** for Screenshots
-   - Photos and Local Network for PhotoSync, Location for the weather widget (macOS asks when needed)
+   - Photos and Local Network for PhotoSync, Location for the weather widget and Wi-Fi Switcher (macOS asks when needed)
 
 Your settings come along: each tool keeps reading the preferences of the app it used to be (shortcut, widget layout, weather city, inbox folder, sleep sync). PhotoSync keeps its paired phones and history in `~/Library/Application Support/PhotoSync`, so **the Android app keeps working without re-pairing**.
 
@@ -39,6 +40,7 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |
 | Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
 | PhotoSync | [PhotoSync](https://github.com/Tcord360/PhotoSync) | `macmod` |
+| Wi-Fi Switcher | [MacWifi](https://github.com/Tcord360/MacWifi) | `macmod` |
 
 So a push to macscr's `main` publishes a new Screenshots plug-in, and MacMod's update button installs just that, without a new MacMod's. MacMod's itself comes from this repository's `latest` release. Downloaded plug-ins live in `~/Library/Application Support/MacMod's/Modules`; the app also carries the newest ones from when it was built.
 

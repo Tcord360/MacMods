@@ -21,7 +21,7 @@ enum MacModAPI {
 @MainActor
 @objc(MacModPlugin)
 protocol MacModPlugin: NSObjectProtocol {
-    /// Stable id: "dock", "screenshot", "widgets", "photosync".
+    /// Stable id: "dock", "screenshot", "widgets", "photosync", "wifi".
     var toolID: String { get }
     var title: String { get }
     /// SF Symbol for menus and Settings.
