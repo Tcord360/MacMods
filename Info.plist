@@ -33,11 +33,11 @@
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Desktop Widgets uses your location to show the local weather. Wi-Fi Switcher needs Location Services because macOS only shows Wi-Fi network names to apps that have it.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>DroidDrop adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
+    <string>DropDroid adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>DroidDrop puts photos from your Android phone into an album in Photos.</string>
+    <string>DropDroid puts photos from your Android phone into an album in Photos.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>DroidDrop receives photos from your Android phone over your local network, and Clipboard Sync shares your clipboard with it.</string>
+    <string>DropDroid receives photos from your Android phone over your local network, and Clipboard Sync shares your clipboard with it.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_photosync._tcp</string>
