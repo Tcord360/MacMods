@@ -1,7 +1,8 @@
 import Foundation
 
 /// The tools MacMod's knows about: where each plug-in comes from, in menu order.
-/// Each tool's plug-in is built and released by that app's own repository (its "macmod" release).
+/// Most tools' plug-ins are built and released by that app's own repository (its "macmod" release).
+/// The ones in this repository's Modules folder each have a release of their own here.
 struct ModuleSource {
     let toolID: String
     let name: String
@@ -11,12 +12,21 @@ struct ModuleSource {
     /// Bundle identifier of the stand-alone app this tool replaces.
     let oldAppID: String
     let oldAppName: String
+    /// Tag of the release that holds the plug-in.
+    var release = "macmod"
 
-    var releaseBase: String { "https://github.com/\(repo)/releases/download/macmod/" }
+    var releaseBase: String { "https://github.com/\(repo)/releases/download/\(release)/" }
+
+    /// A tool from this repository's Modules folder.
+    private static func own(_ toolID: String, _ name: String, _ symbol: String) -> ModuleSource {
+        ModuleSource(toolID: toolID, name: name, symbol: symbol, repo: "Tcord360/MacMods",
+                     oldAppID: "com.tcord360.macmods.\(toolID)", oldAppName: name, release: "macmod-\(toolID)")
+    }
 
     static let all: [ModuleSource] = [
         ModuleSource(toolID: "dock", name: "Dock Minimize", symbol: "dock.arrow.down.rectangle",
                      repo: "Tcord360/MacMin", oldAppID: "local.dockminimize", oldAppName: "Dock Minimize"),
+        own("findercut", "Finder Cut & Paste", "scissors"),
         ModuleSource(toolID: "screenshot", name: "Screenshots", symbol: "camera.viewfinder",
                      repo: "Tcord360/macscr", oldAppID: "com.tcord360.macscr", oldAppName: "macscr"),
         ModuleSource(toolID: "widgets", name: "Desktop Widgets", symbol: "square.grid.2x2",

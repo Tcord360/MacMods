@@ -1,0 +1,58 @@
+# Builds and tests the plug-ins in Modules, and publishes each one that changed to its own release
+# ("macmod-<tool id>"), where MacMod's update button picks it up.
+name: Modules
+
+on:
+  push:
+    paths: ['Modules/**', 'Sources/Shared/**', '.github/workflows/modules.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  modules:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # plug-ins are numbered by their commits
+
+      - name: Select newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          swift --version
+
+      - name: Build
+        run: for CONF in Modules/*/module.conf; do ./Modules/build_module.sh "$(basename "$(dirname "$CONF")")"; done
+
+      - name: Test with real key presses, windows and files
+        timeout-minutes: 10
+        run: ./Modules/testing/run.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-run
+          path: build/testing/out
+          if-no-files-found: ignore
+
+      - name: Publish the plug-ins that changed
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for CONF in Modules/*/module.conf; do
+            source "$CONF"
+            NEW=$(jq .build "build/modules/$NAME/module.json")
+            TAG="macmod-$TOOL_ID"
+            OLD=$(gh release download "$TAG" --pattern module.json --output - 2>/dev/null | jq .build || true)
+            if [ "$NEW" -le "${OLD:-0}" ]; then echo "$TITLE $NEW is already out"; continue; fi
+            gh release delete "$TAG" --yes --cleanup-tag || true
+            gh release create "$TAG" "build/modules/$NAME/$NAME.macmod.zip" "build/modules/$NAME/module.json" \
+              --latest=false --title "$TITLE (build $NEW)" \
+              --notes "$TITLE for MacMod's, built from ${GITHUB_SHA::7}. MacMod's installs it by itself from its update button."
+          done

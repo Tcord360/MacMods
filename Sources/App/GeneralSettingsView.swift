@@ -20,7 +20,7 @@ struct GeneralSettingsView: View {
             Section("Permissions") {
                 PermissionRow(
                     title: "Accessibility",
-                    detail: "Needed by Dock Minimize",
+                    detail: "Needed by Dock Minimize and Finder Cut & Paste",
                     granted: AXIsProcessTrusted(),
                     url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
                     tick: tick)
