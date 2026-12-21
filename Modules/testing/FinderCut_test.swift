@@ -31,8 +31,15 @@ MainActor.assumeIsolated {
     // ⌘X, then ⌘V in another folder moves both files.
     show(from)
     select(["a.txt", "b.txt"])
+    if let finder = NSWorkspace.shared.frontmostApplication {
+        let focused: AXUIElement? = AX.value(AX.app(finder.processIdentifier), kAXFocusedUIElementAttribute)
+        let role: String? = focused.flatMap { AX.value($0, kAXRoleAttribute) }
+        print("In front: \(finder.localizedName ?? "?"), focus in \(role ?? "nothing"), key X types \(Keys.character(of: CGEvent(keyboardEventSource: nil, virtualKey: 7, keyDown: true)!) ?? "nothing")")
+    }
+    let before = NSPasteboard.general.changeCount
     Test.press(7, .maskCommand)
     Test.check("⌘X cuts two files", Test.wait(upTo: 3) { tool.statusText == "2 items cut" }, tool.statusText)
+    print("Clipboard changed \(NSPasteboard.general.changeCount - before) times: \(NSPasteboard.general.types?.map(\.rawValue) ?? [])")
     Test.wait(0.3)
     Test.screenshot("findercut-note")
     Test.check("nothing has moved yet", isIn(from, "a.txt") && isIn(from, "b.txt"))

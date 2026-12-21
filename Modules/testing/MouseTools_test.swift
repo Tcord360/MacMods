@@ -84,7 +84,8 @@ MainActor.assumeIsolated {
     tool.mouse.settings = MouseSettings()
 
     tool.stop()
+    Test.wait(0.3)
     click(3)
-    Test.check("turned off, the button gets through", Seen.sideButtons == 2)
+    Test.check("turned off, the button gets through", Seen.sideButtons == 2 && Seen.keys.isEmpty, "\(Seen.sideButtons) events, keys \(Seen.keys)")
     Test.finish()
 }

@@ -1,7 +1,7 @@
 // Finder Cut & Paste: ⌘X in Finder cuts the selected files and ⌘V moves them.
 //
-// Finder can already move files with ⌘C and then ⌥⌘V, but ⌘X does nothing for files. So ⌘X is
-// passed on to Finder as ⌘C, and the next ⌘V as ⌥⌘V, as long as the clipboard still holds what
+// Finder can already move files with ⌘C and then ⌥⌘V, but ⌘X does nothing for files. So Finder
+// gets ⌘C instead of ⌘X, and ⌥⌘V instead of the next ⌘V, as long as the clipboard still holds what
 // was cut. Finder does the moving itself: its progress window, its questions about files with the
 // same name and ⌘Z all work as usual. Typing (renaming, searching) is left alone.
 
@@ -59,11 +59,9 @@ final class FinderCut: ObservableObject {
             if isRepeat { return nil }
             forget()
             countBeforeCut = pasteboard.changeCount
-            event.setIntegerValueField(.keyboardEventKeycode, value: Int64(Keys.code(for: "c") ?? 8))
-            let c = Array("c".utf16)
-            event.keyboardSetUnicodeString(stringLength: c.count, unicodeString: c)
+            Keys.press(Keys.code(for: "c") ?? 8, .maskCommand)
             waitForCopy(tries: 30)
-            return event
+            return nil
         }
 
         if isRepeat, movedWithThisPress { return nil }
@@ -75,8 +73,8 @@ final class FinderCut: ObservableObject {
         }
         forget()
         movedWithThisPress = true
-        event.flags.insert(.maskAlternate)
-        return event
+        Keys.press(CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)), [.maskCommand, .maskAlternate])
+        return nil
     }
 
     // MARK: What's cut

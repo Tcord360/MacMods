@@ -40,6 +40,14 @@ jobs:
           path: build/testing/out
           if-no-files-found: ignore
 
+      - name: TEMP show pictures
+        if: always()
+        run: |
+          for P in build/testing/out/*.png; do
+            sips -Z 1300 -s format jpeg -s formatOptions 55 "$P" --out /tmp/p.jpg >/dev/null
+            echo "PIC $(basename "$P") $(base64 -i /tmp/p.jpg | tr -d '\n')"
+          done
+
       - name: Publish the plug-ins that changed
         if: github.ref == 'refs/heads/main'
         env:
