@@ -27,6 +27,8 @@ struct ModuleSource {
         ModuleSource(toolID: "dock", name: "Dock Minimize", symbol: "dock.arrow.down.rectangle",
                      repo: "Tcord360/MacMin", oldAppID: "local.dockminimize", oldAppName: "Dock Minimize"),
         own("findercut", "Finder Cut & Paste", "scissors"),
+        own("mouse", "Mouse Tools", "computermouse"),
+        own("windowswitcher", "Window Switcher", "macwindow.on.rectangle"),
         ModuleSource(toolID: "screenshot", name: "Screenshots", symbol: "camera.viewfinder",
                      repo: "Tcord360/macscr", oldAppID: "com.tcord360.macscr", oldAppName: "macscr"),
         ModuleSource(toolID: "widgets", name: "Desktop Widgets", symbol: "square.grid.2x2",
