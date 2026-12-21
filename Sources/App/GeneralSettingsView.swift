@@ -1,4 +1,4 @@
-// Settings › General: turn tools on and off, permissions, login, updates.
+// Settings › General (updates, permissions, login) and Settings › Modules (turn tools on and off).
 
 import SwiftUI
 import ApplicationServices
@@ -15,31 +15,6 @@ struct GeneralSettingsView: View {
         Form {
             Section {
                 UpdateHeader(updater: updater)
-            }
-
-            Section {
-                ForEach(app.tools.indices, id: \.self) { i in
-                    ToolRow(tool: app.tools[i], app: app, tick: tick)
-                }
-                ForEach(app.missingTools, id: \.toolID) { source in
-                    HStack(spacing: 12) {
-                        Image(systemName: source.symbol)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 30, height: 30)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(source.name).font(.body.weight(.medium))
-                            Text("Not installed. Check for Updates downloads it from \(source.repo).")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                }
-            } header: {
-                Text("Tools")
-            } footer: {
-                Text("Each tool is a plug-in that its own app's repository publishes, so it can be updated on its own. Each has a page above and a submenu in the menu bar icon.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Permissions") {
@@ -90,7 +65,46 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 680)
+        .frame(width: 540, height: 560)
+        .onReceive(timer) { _ in tick &+= 1 }
+    }
+}
+
+struct ModulesSettingsView: View {
+    @ObservedObject var app: AppController
+    @State private var tick = 0
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(app.tools.indices, id: \.self) { i in
+                    ToolRow(tool: app.tools[i], app: app, tick: tick)
+                }
+                ForEach(app.missingTools, id: \.toolID) { source in
+                    HStack(spacing: 12) {
+                        Image(systemName: source.symbol)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.name).font(.body.weight(.medium))
+                            Text("Not installed. Check for Updates downloads it from \(source.repo).")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                }
+            } header: {
+                Text("Modules")
+            } footer: {
+                Text("Each tool is a plug-in that its own app's repository publishes, so it can be updated on its own. Each one that is on has its own page in the bar above and a submenu in the menu bar icon.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+        }
+        .formStyle(.grouped)
+        .frame(width: 540, height: 600)
         .onReceive(timer) { _ in tick &+= 1 }
     }
 }

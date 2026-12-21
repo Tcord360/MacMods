@@ -217,7 +217,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         }
 
         for source in missingTools {
-            let item = ModMenu.item("\(source.name) (not installed)", target: self, action: #selector(openGeneralSettings))
+            let item = ModMenu.item("\(source.name) (not installed)", target: self, action: #selector(openModulesSettings))
             item.image = NSImage(systemSymbolName: source.symbol, accessibilityDescription: source.name)
             menu.addItem(item)
         }
@@ -294,6 +294,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     @objc private func openToolSettings(_ sender: NSMenuItem) {
         openSettings(tool: sender.representedObject as? String)
     }
+
+    @objc private func openModulesSettings() { openSettings(tool: "modules") }
 
     @objc private func openGeneralSettings() {
         openSettings(tool: nil)
