@@ -29,11 +29,11 @@ MainActor.assumeIsolated {
     Test.wait(1)
     Test.check("the plug-ins loaded", controller.tools.count >= 5, "\(controller.tools.count)")
 
-    func name(_ id: String) -> String {
+    @MainActor func name(_ id: String) -> String {
         controller.tool(id)?.title ?? "\(ModuleSource.source(id)!.name) (not installed)"
     }
     /// The module rows of the dropdown, which sit between its first two separators.
-    func menuRows() -> [String] {
+    @MainActor func menuRows() -> [String] {
         let menu = NSMenu()
         controller.fillMenu(menu)
         return menu.items.split(whereSeparator: \.isSeparatorItem).dropFirst().first.map { $0.map(\.title) } ?? []
@@ -48,16 +48,16 @@ MainActor.assumeIsolated {
     window.makeKeyAndOrderFront(nil)
     Test.wait(1)
 
-    func point(x: CGFloat, row: CGFloat) -> CGPoint {
+    @MainActor func point(x: CGFloat, row: CGFloat) -> CGPoint {
         let content = window.contentRect(forFrameRect: window.frame)
         let top = NSScreen.screens[0].frame.height - content.maxY
         return CGPoint(x: content.minX + x, y: top + (row + 0.5) * DropdownEditor.rowHeight)
     }
-    func mouse(_ type: CGEventType, _ p: CGPoint) {
+    @MainActor func mouse(_ type: CGEventType, _ p: CGPoint) {
         CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
         Test.wait(0.04)
     }
-    func drag(row from: CGFloat, to: CGFloat, picture: String? = nil) {
+    @MainActor func drag(row from: CGFloat, to: CGFloat, picture: String? = nil) {
         mouse(.mouseMoved, point(x: 120, row: from))
         mouse(.leftMouseDown, point(x: 120, row: from))
         for step in 1...20 { mouse(.leftMouseDragged, point(x: 120, row: from + (to - from) * CGFloat(step) / 20)) }
@@ -91,7 +91,7 @@ MainActor.assumeIsolated {
     // Pictures: the Settings page, scrolled to the dropdown section, and the open dropdown.
     controller.openSettings(tool: nil)
     Test.wait(1)
-    func scrollViews(in view: NSView) -> [NSScrollView] {
+    @MainActor func scrollViews(in view: NSView) -> [NSScrollView] {
         (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
     }
     if let root = app.keyWindow?.contentView,
