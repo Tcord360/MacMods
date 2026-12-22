@@ -34,7 +34,7 @@ struct ModuleSource {
         ModuleSource(toolID: "widgets", name: "Desktop Widgets", symbol: "square.grid.2x2",
                      repo: "Tcord360/MacWod", oldAppID: "com.tcord360.macwod", oldAppName: "MacWod"),
         ModuleSource(toolID: "photosync", name: "DroidDrop", symbol: "arrow.triangle.2.circlepath.camera",
-                     repo: "Tcord360/PhotoSync", oldAppID: "com.photosync.mac", oldAppName: "PhotoSync"),
+                     repo: "Tcord360/DroidDrop", oldAppID: "com.photosync.mac", oldAppName: "DroidDrop"),
         // No stand-alone app came before this one; its plug-in's own defaults domain stands in.
         ModuleSource(toolID: "wifi", name: "Wi-Fi Switcher", symbol: "wifi",
                      repo: "Tcord360/MacWifi", oldAppID: "com.tcord360.macmods.wifi", oldAppName: "Wi-Fi Switcher"),

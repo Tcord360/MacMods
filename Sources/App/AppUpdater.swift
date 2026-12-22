@@ -2,7 +2,7 @@
 //
 // MacMod's itself comes from the "latest" release of Tcord360/MacMods. Each tool's plug-in
 // comes from the "macmod" release of that tool's own repository (macscr, MacMin, MacWod,
-// PhotoSync), so a new macscr can be installed without a new MacMod's. Update installs
+// DroidDrop), so a new macscr can be installed without a new MacMod's. Update installs
 // whatever is newer, then restarts. Settings live outside the app and the plug-ins
 // (UserDefaults, Application Support), so they're kept; a backup is made first anyway.
 
@@ -271,10 +271,10 @@ final class AppUpdater: ObservableObject {
                 (prefs as NSDictionary).write(to: dir.appendingPathComponent("\(domain).plist"), atomically: true)
             }
         }
-        // PhotoSync's paired phones and history.
-        let photoSync = support.appendingPathComponent("PhotoSync", isDirectory: true)
-        for name in ["received.json", "devices.json"] {
-            let src = photoSync.appendingPathComponent(name)
+        // DroidDrop's paired phones and history. Its folder still has the app's old name.
+        let droidDrop = support.appendingPathComponent("PhotoSync", isDirectory: true)
+        for name in ["received.json", "devices.json", "linked-phones.json"] {
+            let src = droidDrop.appendingPathComponent(name)
             if fm.fileExists(atPath: src.path) { try? fm.copyItem(at: src, to: dir.appendingPathComponent(name)) }
         }
         // Keep the five most recent backups.
