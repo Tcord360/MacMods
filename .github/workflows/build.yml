@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # An Intel Mac: the app is built for both chips either way, and GitHub's Apple silicon Macs often
+    # have a queue so long that it gives up on the run.
+    runs-on: macos-15-intel
     env:
       BUILD_NUMBER: ${{ github.run_number }}
       SIGNING_P12: ${{ secrets.SIGNING_P12 }}
