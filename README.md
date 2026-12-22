@@ -8,6 +8,7 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Finder Cut & Paste** | ⌘X on files in Finder and ⌘V in another folder moves them. | new, [Modules/FinderCut](Modules/FinderCut) |
 | **Mouse Tools** | A scroll direction for the mouse wheel that's separate from the trackpad's, even scroll steps, and side buttons that go back and forward. | new, [Modules/MouseTools](Modules/MouseTools) |
 | **Window Switcher** | Hold ⌥ and press Tab to switch between all open windows, with previews. | new, [Modules/WindowSwitcher](Modules/WindowSwitcher) |
+| **Live Wallpapers** | Your own videos or pictures as wallpaper, with a different one per display, per desktop and, on macOS 27, on the lock screen. | new, [Modules/LiveWallpapers](Modules/LiveWallpapers) |
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
 | **DroidDrop** | Receives photos from the DroidDrop Android app over Wi-Fi and adds them to Photos. | [DroidDrop](https://github.com/Tcord360/DroidDrop) (Mac app) |
@@ -36,6 +37,12 @@ The wrench icon in the menu bar has a submenu per tool, with its quick actions, 
 
 Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get Settings back.
 
+### Live Wallpapers
+
+Videos pause when windows cover the desktop, when the screen is off, in Low Power Mode, when the Mac gets hot and, unless you switch that off, on battery. Each video gets a light copy (HEVC, at most 30 frames a second, no larger than your biggest screen) that the desktop plays.
+
+The lock screen works differently, because apps can't draw there. On macOS 27, MacMod's adds the video to a copy of the catalog of macOS's own moving wallpapers, in your Library folder, and you choose it once in System Settings › Wallpaper. macOS then plays it by itself. No system files change, but Apple doesn't document it, so a macOS update can end it. The method and the video conversion come from [Loomwall](https://github.com/vasuag09/Loomwall) (MIT).
+
 ## Updates
 
 **Check for Updates** (in the menu bar icon, or Settings › General) checks MacMod's and every tool separately and installs only what changed, then restarts. Your settings stay where they are, and a backup goes to `~/Library/Application Support/MacMod's/Backups` first.
@@ -48,6 +55,7 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Finder Cut & Paste | this repository | `macmod-findercut` |
 | Mouse Tools | this repository | `macmod-mouse` |
 | Window Switcher | this repository | `macmod-windowswitcher` |
+| Live Wallpapers | this repository | `macmod-wallpaper` |
 | Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |
 | Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
 | DroidDrop | [DroidDrop](https://github.com/Tcord360/DroidDrop) | `macmod` |
