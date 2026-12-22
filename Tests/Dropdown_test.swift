@@ -202,9 +202,10 @@ MainActor.assumeIsolated {
     let picture = Test.out.appendingPathComponent("dropdown-open.png").path
     if let button = controller.statusButton, let frame = button.window?.frame {
         for delay in [1.0, 1.2] {
+            let target = CGPoint(x: frame.minX + 40 + CGFloat(delay), y: 74)
             let hover = Timer(timeInterval: delay, repeats: false) { _ in
                 CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                        mouseCursorPosition: CGPoint(x: frame.minX + 40 + delay, y: 74), mouseButton: .left)?.post(tap: .cghidEventTap)
+                        mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
             }
             RunLoop.main.add(hover, forMode: .common)
         }
