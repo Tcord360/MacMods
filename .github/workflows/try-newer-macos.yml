@@ -1,0 +1,24 @@
+# TEMP: runs the module tests on newer macOS versions, with pictures in the log.
+name: Try newer macOS
+on:
+  push:
+    branches: ['claude/project-thread-vv8l0g']
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [xcode-27, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers; sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"; swift --version
+      - run: ./Modules/testing/run.sh
+      - name: Pictures
+        if: always()
+        run: |
+          for P in build/testing/out/*.png; do
+            sips -Z 1300 -s format jpeg -s formatOptions 55 "$P" --out /tmp/p.jpg >/dev/null
+            echo "PIC $(basename "$P") $(base64 -i /tmp/p.jpg | tr -d '\n')"
+          done
