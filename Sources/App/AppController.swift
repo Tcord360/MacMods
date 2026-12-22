@@ -23,7 +23,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     private var updateTimer: Timer?
 
     private let defaults = UserDefaults.standard
-    /// Order and visibility of the modules in the menu bar dropdown.
+    /// Order, groups and visibility of the modules in the menu bar dropdown.
     @Published var dropdown = DropdownLayout(standard: ModuleSource.all.map(\.toolID), defaults: .standard) {
         didSet { if dropdown != oldValue { dropdown.save(to: defaults) } }
     }
@@ -187,7 +187,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         fillMenu(menu)
     }
 
-    /// Fills the dropdown with the modules, in the order and selection from Settings › General.
+    /// Fills the dropdown with the modules, in the order, groups and selection from Settings › General.
     func fillMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.autoenablesItems = false
@@ -195,17 +195,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         menu.addItem(ModMenu.disabled("MacMod's \(updater.currentVersion)"))
         menu.addItem(.separator())
 
-        for id in dropdown.visible {
-            if let tool = tool(id) {
-                menu.addItem(menuItem(for: tool))
-            } else if let source = ModuleSource.source(id) {
-                let item = ModMenu.item("\(source.name) (not installed)", target: self, action: #selector(openModulesSettings))
-                item.image = NSImage(systemSymbolName: source.symbol, accessibilityDescription: source.name)
-                menu.addItem(item)
+        let items = dropdown.visibleItems
+        for item in items {
+            switch item {
+            case .module(let id):
+                if let item = menuItem(forModule: id) { menu.addItem(item) }
+            case .group(let group):
+                menu.addItem(menuItem(for: group))
             }
         }
 
-        if !dropdown.visible.isEmpty { menu.addItem(.separator()) }
+        if !items.isEmpty { menu.addItem(.separator()) }
         switch updater.state {
         case .available:
             let n = updater.items.count
@@ -222,6 +222,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         }
         menu.addItem(ModMenu.item("Settings…", target: self, action: #selector(openGeneralSettings), key: ","))
         menu.addItem(ModMenu.item("Quit MacMod's", target: NSApp, action: #selector(NSApplication.terminate(_:)), key: "q"))
+    }
+
+    /// A group's name, with its modules in a submenu.
+    private func menuItem(for group: DropdownLayout.Group) -> NSMenuItem {
+        let item = NSMenuItem(title: group.title, action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        let sub = NSMenu(title: group.title)
+        sub.autoenablesItems = false
+        for id in group.modules {
+            if let module = menuItem(forModule: id) { sub.addItem(module) }
+        }
+        if group.modules.compactMap({ tool($0) }).contains(where: { isRunning($0) && $0.needsAttention }) {
+            item.badge = NSMenuItemBadge(string: "!")
+        }
+        item.submenu = sub
+        return item
+    }
+
+    private func menuItem(forModule id: String) -> NSMenuItem? {
+        if let tool = tool(id) { return menuItem(for: tool) }
+        guard let source = ModuleSource.source(id) else { return nil }
+        let item = ModMenu.item("\(source.name) (not installed)", target: self, action: #selector(openModulesSettings))
+        item.image = NSImage(systemSymbolName: source.symbol, accessibilityDescription: source.name)
+        return item
     }
 
     private func menuItem(for tool: MacModPlugin) -> NSMenuItem {

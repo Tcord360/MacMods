@@ -68,7 +68,7 @@ struct GeneralSettingsView: View {
                     }
                 }
             } footer: {
-                Text("Drag modules to change their order. Switching one off here only hides it from the dropdown, and it keeps running. To stop a module, turn it off in Modules.")
+                Text("Drag modules to change their order, or into a group to put them in a submenu. Switching one off here only hides it from the dropdown, and it keeps running. To stop a module, turn it off in Modules.")
                     .font(.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
