@@ -9,7 +9,7 @@ import ServiceManagement
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObject, MacModHost {
     static let shared = AppController()
 
-    /// The loaded tool plug-ins, in menu order.
+    /// The loaded tool plug-ins, in the order MacMod's comes with.
     private(set) var tools: [MacModPlugin] = []
     private var modules: [String: LoadedModule] = [:]
     let updater = AppUpdater()
@@ -23,6 +23,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     private var updateTimer: Timer?
 
     private let defaults = UserDefaults.standard
+    /// Order and visibility of the modules in the menu bar dropdown.
+    @Published var dropdown = DropdownLayout(standard: ModuleSource.all.map(\.toolID), defaults: .standard) {
+        didSet { if dropdown != oldValue { dropdown.save(to: defaults) } }
+    }
     private static let showIconKey = "showMenuBarIcon"
     private static func enabledKey(_ id: String) -> String { "tool.\(id).enabled" }
 
@@ -180,49 +184,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === statusItem?.menu else { return }
+        fillMenu(menu)
+    }
+
+    /// Fills the dropdown with the modules, in the order and selection from Settings › General.
+    func fillMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.autoenablesItems = false
 
         menu.addItem(ModMenu.disabled("MacMod's \(updater.currentVersion)"))
         menu.addItem(.separator())
 
-        for tool in tools {
-            let item = NSMenuItem(title: tool.title, action: nil, keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.title)
-            let sub = NSMenu(title: tool.title)
-            sub.autoenablesItems = false
-            if isRunning(tool) {
-                tool.buildMenu(sub)
-                if tool.needsAttention { item.badge = NSMenuItemBadge(string: "!") }
-                sub.addItem(.separator())
-                let settingsItem = ModMenu.item("\(tool.title) Settings…", target: self, action: #selector(openToolSettings(_:)))
-                settingsItem.representedObject = tool.toolID
-                sub.addItem(settingsItem)
-                let off = ModMenu.item("Turn Off \(tool.title)", target: self, action: #selector(toggleTool(_:)))
-                off.representedObject = tool.toolID
-                sub.addItem(off)
-            } else {
-                sub.addItem(ModMenu.disabled(pendingRestart.contains(tool.toolID) ? "Off after restart" : "Off"))
-                sub.addItem(.separator())
-                let on = ModMenu.item("Turn On \(tool.title)", target: self, action: #selector(toggleTool(_:)))
-                on.representedObject = tool.toolID
-                sub.addItem(on)
-                item.attributedTitle = NSAttributedString(string: tool.title, attributes: [
-                    .foregroundColor: NSColor.secondaryLabelColor,
-                    .font: NSFont.menuFont(ofSize: 0),
-                ])
+        for id in dropdown.visible {
+            if let tool = tool(id) {
+                menu.addItem(menuItem(for: tool))
+            } else if let source = ModuleSource.source(id) {
+                let item = ModMenu.item("\(source.name) (not installed)", target: self, action: #selector(openModulesSettings))
+                item.image = NSImage(systemSymbolName: source.symbol, accessibilityDescription: source.name)
+                menu.addItem(item)
             }
-            item.submenu = sub
-            menu.addItem(item)
         }
 
-        for source in missingTools {
-            let item = ModMenu.item("\(source.name) (not installed)", target: self, action: #selector(openModulesSettings))
-            item.image = NSImage(systemSymbolName: source.symbol, accessibilityDescription: source.name)
-            menu.addItem(item)
-        }
-
-        menu.addItem(.separator())
+        if !dropdown.visible.isEmpty { menu.addItem(.separator()) }
         switch updater.state {
         case .available:
             let n = updater.items.count
@@ -239,6 +222,36 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         }
         menu.addItem(ModMenu.item("Settings…", target: self, action: #selector(openGeneralSettings), key: ","))
         menu.addItem(ModMenu.item("Quit MacMod's", target: NSApp, action: #selector(NSApplication.terminate(_:)), key: "q"))
+    }
+
+    private func menuItem(for tool: MacModPlugin) -> NSMenuItem {
+        let item = NSMenuItem(title: tool.title, action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.title)
+        let sub = NSMenu(title: tool.title)
+        sub.autoenablesItems = false
+        if isRunning(tool) {
+            tool.buildMenu(sub)
+            if tool.needsAttention { item.badge = NSMenuItemBadge(string: "!") }
+            sub.addItem(.separator())
+            let settingsItem = ModMenu.item("\(tool.title) Settings…", target: self, action: #selector(openToolSettings(_:)))
+            settingsItem.representedObject = tool.toolID
+            sub.addItem(settingsItem)
+            let off = ModMenu.item("Turn Off \(tool.title)", target: self, action: #selector(toggleTool(_:)))
+            off.representedObject = tool.toolID
+            sub.addItem(off)
+        } else {
+            sub.addItem(ModMenu.disabled(pendingRestart.contains(tool.toolID) ? "Off after restart" : "Off"))
+            sub.addItem(.separator())
+            let on = ModMenu.item("Turn On \(tool.title)", target: self, action: #selector(toggleTool(_:)))
+            on.representedObject = tool.toolID
+            sub.addItem(on)
+            item.attributedTitle = NSAttributedString(string: tool.title, attributes: [
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .font: NSFont.menuFont(ofSize: 0),
+            ])
+        }
+        item.submenu = sub
+        return item
     }
 
     /// The update item in the menu was found by an earlier check, so check again first: a newer

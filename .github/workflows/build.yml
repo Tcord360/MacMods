@@ -51,6 +51,17 @@ jobs:
       - name: Build
         run: ./build.sh
 
+      - name: Test
+        timeout-minutes: 10
+        run: ./Tests/run.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-test-run
+          path: build/testing/out
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: MacMods

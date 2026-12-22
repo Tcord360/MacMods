@@ -1,4 +1,4 @@
-// Settings › General (updates, permissions, login) and Settings › Modules (turn tools on and off).
+// Settings › General (updates, permissions, login, dropdown) and Settings › Modules (turn tools on and off).
 
 import SwiftUI
 import ApplicationServices
@@ -55,6 +55,21 @@ struct GeneralSettingsView: View {
                 }
             } header: {
                 Text("General")
+            }
+
+            Section {
+                DropdownEditor(app: app)
+            } header: {
+                HStack {
+                    Text("Menu Bar Dropdown")
+                    Spacer()
+                    if !app.dropdown.isStandard {
+                        Button("Reset") { app.dropdown.reset() }.controlSize(.small)
+                    }
+                }
+            } footer: {
+                Text("Drag modules to change their order. Switching one off here only hides it from the dropdown, and it keeps running. To stop a module, turn it off in Modules.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
