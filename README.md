@@ -32,6 +32,8 @@ Your settings come along: each tool keeps reading the preferences of the app it 
 
 The wrench icon in the menu bar has a submenu per tool, with its quick actions, its Settings page and a Turn Off/On switch. **Settings…** (⌘,) opens one window with a General page (tools on/off, permissions, open at login, menu bar icon, updates) and a page per tool.
 
+**Settings › General › Menu Bar Dropdown** sets what the dropdown shows: drag modules into the order you want, and switch off the ones you don't want to see there. A hidden module keeps running; to stop one, turn it off in Settings › Modules.
+
 Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get Settings back.
 
 ## Updates
@@ -64,6 +66,7 @@ GitHub Actions builds every push on a macOS runner and publishes `main` as the `
 Sources/
   App/      menu bar icon, Settings window, plug-in loader, updater, launch at login
   Shared/   PluginInterface.swift: the contract between MacMod's and the plug-ins
+Tests/      tests of the app itself, run on GitHub's Mac
 Modules/    tools that live in this repository, one folder each
   Shared/   code they have in common
   testing/  tests that press real keys and move real files and windows, on GitHub's Mac
