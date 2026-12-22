@@ -10,10 +10,11 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Window Switcher** | Hold ⌥ and press Tab to switch between all open windows, with previews. | new, [Modules/WindowSwitcher](Modules/WindowSwitcher) |
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
-| **PhotoSync** | Receives photos from the PhotoSync Android app over Wi-Fi and adds them to Photos. | [PhotoSync](https://github.com/Tcord360/PhotoSync) (Mac app) |
+| **DropDroid** | Receives photos from the DropDroid Android app over Wi-Fi and adds them to Photos. | [PhotoSync](https://github.com/Tcord360/PhotoSync) (Mac app) |
 | **Wi-Fi Switcher** | Joins your home Wi-Fi whenever it's in range, and your phone's hotspot when there's no other Wi-Fi. | new, [MacWifi](https://github.com/Tcord360/MacWifi) |
 | **Keep Awake** | Keeps your Mac from going to sleep while it's on. | new, [MacAwake](https://github.com/Tcord360/MacAwake) |
 | **Audio Switcher** | Switches the Mac's sound output and input devices from the menu bar. | new, [MacAudio](https://github.com/Tcord360/MacAudio) |
+| **Clipboard Sync** | Copy on your Mac and paste on your Android phone, and the other way around. Uses the DropDroid app on the phone. | new, [MacClip](https://github.com/Tcord360/MacClip) |
 
 ## Install
 
@@ -23,9 +24,9 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 4. Give MacMod's the permissions the tools need (Settings › General lists them):
    - **Accessibility** for Dock Minimize, Finder Cut & Paste, Mouse Tools and Window Switcher
    - **Screen & System Audio Recording** for Screenshots, and for the previews in Window Switcher
-   - Photos and Local Network for PhotoSync, Location for the weather widget and Wi-Fi Switcher (macOS asks when needed)
+   - Photos and Local Network for DropDroid, Location for the weather widget and Wi-Fi Switcher (macOS asks when needed)
 
-Your settings come along: each tool keeps reading the preferences of the app it used to be (shortcut, widget layout, weather city, inbox folder, sleep sync). PhotoSync keeps its paired phones and history in `~/Library/Application Support/PhotoSync`, so **the Android app keeps working without re-pairing**.
+Your settings come along: each tool keeps reading the preferences of the app it used to be (shortcut, widget layout, weather city, inbox folder, sleep sync). DropDroid (called PhotoSync before) keeps its paired phones and history in `~/Library/Application Support/PhotoSync`, so **the Android app keeps working without re-pairing**.
 
 ## Use
 
@@ -47,10 +48,11 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Window Switcher | this repository | `macmod-windowswitcher` |
 | Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |
 | Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
-| PhotoSync | [PhotoSync](https://github.com/Tcord360/PhotoSync) | `macmod` |
+| DropDroid | [PhotoSync](https://github.com/Tcord360/PhotoSync) | `macmod` |
 | Wi-Fi Switcher | [MacWifi](https://github.com/Tcord360/MacWifi) | `macmod` |
 | Keep Awake | [MacAwake](https://github.com/Tcord360/MacAwake) | `macmod` |
 | Audio Switcher | [MacAudio](https://github.com/Tcord360/MacAudio) | `macmod` |
+| Clipboard Sync | [MacClip](https://github.com/Tcord360/MacClip) | `macmod` |
 
 So a push to macscr's `main` publishes a new Screenshots plug-in, and MacMod's update button installs just that, without a new MacMod's. MacMod's itself comes from this repository's `latest` release. Downloaded plug-ins live in `~/Library/Application Support/MacMod's/Modules`; the app also carries the newest ones from when it was built.
 
