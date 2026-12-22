@@ -40,7 +40,7 @@ struct WallpaperChoices: Codable, Equatable {
 
 @MainActor
 final class WallpaperLibrary: ObservableObject {
-    static let suite = "com.tcord360.macmods.wallpaper"
+    nonisolated static let suite = "com.tcord360.macmods.wallpaper"
     static let types: [UTType] = [.movie, .image]
 
     @Published private(set) var items: [WallpaperItem] = []

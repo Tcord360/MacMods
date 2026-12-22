@@ -155,15 +155,27 @@ MainActor.assumeIsolated {
 
     // A second Space, made the way a person does.
     if Spaces.all().count < 2 {
-        print("Mission Control: " + Test.script("""
-            tell application "Mission Control" to launch
-            delay 2
-            tell application "System Events" to tell process "Dock"
-                click button 1 of group 2 of group 1 of group 1 of group "Mission Control"
-                delay 1
-                key code 53
-            end tell
-            """))
+        Test.run("/usr/bin/open", ["-a", "Mission Control"])
+        Test.wait(2)
+        /// The button that adds a desktop, somewhere in the Dock's Mission Control.
+        @MainActor func addButton(_ element: AXUIElement, _ depth: Int = 0) -> AXUIElement? {
+            let role: String = AX.value(element, kAXRoleAttribute) ?? "?"
+            let id: String = AX.value(element, kAXIdentifierAttribute) ?? ""
+            let about: String = AX.value(element, kAXDescriptionAttribute) ?? ""
+            if id.hasPrefix("mc") || about.lowercased().contains("desktop") { print("  \(role) \(id) \(about)") }
+            if role == kAXButtonRole, id.hasSuffix("spaces.add") || about.lowercased().contains("add desktop") { return element }
+            guard depth < 8 else { return nil }
+            for child in AX.value(element, kAXChildrenAttribute) as [AXUIElement]? ?? [] {
+                if let found = addButton(child, depth + 1) { return found }
+            }
+            return nil
+        }
+        let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")[0]
+        if let button = addButton(AX.app(dock.processIdentifier)) {
+            print("Mission Control: added a desktop, \(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success)")
+        }
+        Test.wait(1.5)
+        Test.press(53)
         Test.wait(2)
     }
     let spaces = Spaces.all()
