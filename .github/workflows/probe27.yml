@@ -7,7 +7,10 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: macos-27
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-27, macos-15]}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +23,7 @@ jobs:
           ./Modules/testing/run.sh || true
           cp build/testing/out/* out/ || true
       - name: The real catalog
+        if: matrix.os == 'macos-27'
         timeout-minutes: 12
         run: |
           W="$HOME/Library/Application Support/com.apple.wallpaper"
@@ -50,6 +54,8 @@ jobs:
           open "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"; sleep 20
           screencapture -x out/27-settings-after.png
           log show --last 2m --predicate 'process CONTAINS "Wallpaper"' --style compact 2>/dev/null | grep -iE "manifest|catalog|macmods|7C0D3A60|error" | head -40 || true
-      - uses: actions/upload-artifact@v4
+      - name: Show the pictures
         if: always()
-        with: {name: probe, path: out}
+        run: |
+          cd out
+          for f in *.png; do sips -Z 1400 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null; echo "PIC $f $(base64 -i "$f.jpg" | tr -d '\n')"; done
