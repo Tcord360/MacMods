@@ -16,6 +16,16 @@ MainActor.assumeIsolated {
     layout.move("d", to: -1)
     Test.check("moves stop at the ends", layout.order == ["d", "b", "c", "a"], "\(layout.order)")
 
+    /// Lets the app run for a while and handle its events (Test.wait doesn't pass on mouse events).
+    @MainActor func pump(_ seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        repeat {
+            if let event = NSApp.nextEvent(matching: .any, until: min(end, Date().addingTimeInterval(0.02)), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            }
+        } while Date() < end
+    }
+
     // The app with its real plug-ins; only Keep Awake is on.
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
@@ -24,9 +34,9 @@ MainActor.assumeIsolated {
     for id in ids { defaults.set(id == "keepawake", forKey: "tool.\(id).enabled") }
     defaults.set(true, forKey: "didWelcome")
     let controller = AppController.shared
-    app.delegate = controller
     app.finishLaunching()
-    Test.wait(1)
+    controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+    pump(1)
     Test.check("the plug-ins loaded", controller.tools.count >= 5, "\(controller.tools.count)")
 
     @MainActor func name(_ id: String) -> String {
@@ -46,24 +56,27 @@ MainActor.assumeIsolated {
     window.setFrameOrigin(NSPoint(x: 200, y: 150))
     app.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
-    Test.wait(1)
+    pump(1)
 
     @MainActor func point(x: CGFloat, row: CGFloat) -> CGPoint {
         let content = window.contentRect(forFrameRect: window.frame)
         let top = NSScreen.screens[0].frame.height - content.maxY
         return CGPoint(x: content.minX + x, y: top + (row + 0.5) * DropdownEditor.rowHeight)
     }
-    @MainActor func mouse(_ type: CGEventType, _ p: CGPoint) {
+    @MainActor func post(_ type: CGEventType, _ p: CGPoint) {
         CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
-        Test.wait(0.04)
+    }
+    @MainActor func mouse(_ type: CGEventType, _ p: CGPoint) {
+        post(type, p)
+        pump(0.04)
     }
     @MainActor func drag(row from: CGFloat, to: CGFloat, picture: String? = nil) {
         mouse(.mouseMoved, point(x: 120, row: from))
         mouse(.leftMouseDown, point(x: 120, row: from))
         for step in 1...20 { mouse(.leftMouseDragged, point(x: 120, row: from + (to - from) * CGFloat(step) / 20)) }
-        if let picture { Test.wait(0.3); Test.screenshot(picture) }
+        if let picture { pump(0.3); Test.screenshot(picture) }
         mouse(.leftMouseUp, point(x: 120, row: to))
-        Test.wait(0.4)
+        pump(0.4)
     }
 
     var expected = ids
@@ -75,8 +88,11 @@ MainActor.assumeIsolated {
     Test.check("dragging up moves a module up", controller.dropdown.order == expected, "\(controller.dropdown.order)")
 
     let hiddenID = expected[0]
-    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { mouse(type, point(x: 446, row: 0)) }
-    Test.wait(0.5)
+    mouse(.mouseMoved, point(x: 446, row: 0))
+    // Both at once: a switch waits for the button to come up before anything else runs.
+    post(.leftMouseDown, point(x: 446, row: 0))
+    post(.leftMouseUp, point(x: 446, row: 0))
+    pump(0.5)
     Test.check("the switch hides a module", controller.dropdown.hidden == [hiddenID], "\(controller.dropdown.hidden)")
     window.orderOut(nil)
 
@@ -90,7 +106,7 @@ MainActor.assumeIsolated {
 
     // Pictures: the Settings page, scrolled to the dropdown section, and the open dropdown.
     controller.openSettings(tool: nil)
-    Test.wait(1)
+    pump(1)
     @MainActor func scrollViews(in view: NSView) -> [NSScrollView] {
         (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
     }
@@ -98,7 +114,7 @@ MainActor.assumeIsolated {
        let page = scrollViews(in: root).max(by: { $0.frame.height < $1.frame.height }), let doc = page.documentView {
         doc.scroll(NSPoint(x: 0, y: doc.isFlipped ? doc.frame.height : 0))
     }
-    Test.wait(0.7)
+    pump(0.7)
     Test.screenshot("settings-general")
 
     let arranged = controller.dropdown
@@ -123,6 +139,6 @@ MainActor.assumeIsolated {
     }
     RunLoop.main.add(timer, forMode: .common)
     controller.statusButton?.performClick(nil)
-    Test.wait(3)
+    pump(3)
     Test.finish()
 }

@@ -55,6 +55,12 @@ jobs:
         timeout-minutes: 10
         run: ./Tests/run.sh
 
+      - name: Show the pictures (temporary)
+        if: always()
+        run: |
+          cd build/testing/out
+          for f in *.png; do sips -Z 1400 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null; echo "PIC $f $(base64 -i "$f.jpg" | tr -d '\n')"; done
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
