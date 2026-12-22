@@ -1,6 +1,6 @@
 // The contract between MacMod's and its tool plug-ins.
 //
-// Each tool (Dock Minimize, Screenshots, Desktop Widgets, PhotoSync) is built as its own
+// Each tool (Dock Minimize, Screenshots, Desktop Widgets, DroidDrop) is built as its own
 // plug-in bundle (<Name>.macmod) with its own version, so one tool can be updated without
 // updating MacMod's itself. This file is compiled into MacMod's and into every plug-in.
 // Change it only together with `MacModAPI.version`: plug-ins built for another version

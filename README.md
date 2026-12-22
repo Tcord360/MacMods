@@ -10,7 +10,7 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Window Switcher** | Hold ⌥ and press Tab to switch between all open windows, with previews. | new, [Modules/WindowSwitcher](Modules/WindowSwitcher) |
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
-| **DroidDrop** | Receives photos from the DroidDrop Android app over Wi-Fi and adds them to Photos. | [PhotoSync](https://github.com/Tcord360/PhotoSync) (Mac app) |
+| **DroidDrop** | Receives photos from the DroidDrop Android app over Wi-Fi and adds them to Photos. | [DroidDrop](https://github.com/Tcord360/DroidDrop) (Mac app) |
 | **Wi-Fi Switcher** | Joins your home Wi-Fi whenever it's in range, and your phone's hotspot when there's no other Wi-Fi. | new, [MacWifi](https://github.com/Tcord360/MacWifi) |
 | **Keep Awake** | Keeps your Mac from going to sleep while it's on. | new, [MacAwake](https://github.com/Tcord360/MacAwake) |
 | **Audio Switcher** | Switches the Mac's sound output and input devices from the menu bar. | new, [MacAudio](https://github.com/Tcord360/MacAudio) |
@@ -50,7 +50,7 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Window Switcher | this repository | `macmod-windowswitcher` |
 | Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |
 | Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
-| DroidDrop | [PhotoSync](https://github.com/Tcord360/PhotoSync) | `macmod` |
+| DroidDrop | [DroidDrop](https://github.com/Tcord360/DroidDrop) | `macmod` |
 | Wi-Fi Switcher | [MacWifi](https://github.com/Tcord360/MacWifi) | `macmod` |
 | Keep Awake | [MacAwake](https://github.com/Tcord360/MacAwake) | `macmod` |
 | Audio Switcher | [MacAudio](https://github.com/Tcord360/MacAudio) | `macmod` |
