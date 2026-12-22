@@ -174,6 +174,24 @@ MainActor.assumeIsolated {
     let reloaded = DropdownLayout(standard: ids, defaults: .standard)
     Test.check("the layout is saved", reloaded == controller.dropdown)
 
+    // Opening the app again shows Settings, but a click on a tool's notification doesn't.
+    @MainActor func settingsOpen() -> Bool { app.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) } }
+    @MainActor func reopen() { _ = controller.applicationShouldHandleReopen(app, hasVisibleWindows: false) }
+    Test.check("Settings is closed", !settingsOpen())
+    NotificationCenter.default.post(name: AppController.notificationClicked, object: nil)
+    reopen()
+    pump(1.2)
+    Test.check("a clicked notification doesn't open Settings", !settingsOpen())
+    pump(1)
+    reopen()
+    NotificationCenter.default.post(name: AppController.notificationClicked, object: nil)
+    pump(1.2)
+    Test.check("nor when macOS reports the click second", !settingsOpen())
+    pump(1)
+    reopen()
+    pump(1.2)
+    Test.check("opening the app again shows Settings", settingsOpen())
+
     // Pictures: the Settings page, scrolled to the dropdown section, and the open dropdown.
     controller.openSettings(tool: nil)
     pump(1)

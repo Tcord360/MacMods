@@ -21,6 +21,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     @Published private(set) var pendingRestart: Set<String> = []
     private var settings: SettingsWindowController?
     private var updateTimer: Timer?
+    /// A tool's notification was clicked, which macOS also passes on as opening the app.
+    static let notificationClicked = Notification.Name("MacModNotificationClicked")
+    private var lastNotificationClick = Date.distantPast
 
     private let defaults = UserDefaults.standard
     /// Order, groups and visibility of the modules in the menu bar dropdown.
@@ -38,6 +41,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         for source in ModuleSource.all { registered[Self.enabledKey(source.toolID)] = true }
         defaults.register(defaults: registered)
 
+        // Before the tools start: the app can be launched by a click on a notification.
+        NotificationCenter.default.addObserver(self, selector: #selector(noteNotificationClick), name: Self.notificationClicked, object: nil)
         modules = ModuleLoader.loadAll(host: self)
         tools = ModuleSource.all.compactMap { modules[$0.toolID]?.plugin }
         updater.installedModule = { [weak self] id in
@@ -63,15 +68,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
             defaults.set(true, forKey: "didWelcome")
             openSettings(tool: nil)
         } else if !showMenuBarIcon {
-            openSettings(tool: nil)
+            openSettingsUnlessNotificationClicked()
         }
     }
 
     /// Opening the app again (Finder, Spotlight, Launchpad) shows Settings. That's also how
     /// you get back in when the menu bar icon is hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openSettings(tool: nil)
-        return true
+        openSettingsUnlessNotificationClicked()
+        return false
+    }
+
+    @objc private func noteNotificationClick() { lastNotificationClick = Date() }
+
+    /// macOS sends the click and the request to open in no fixed order, so this waits a moment for the other.
+    private func openSettingsUnlessNotificationClicked() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, Date().timeIntervalSince(self.lastNotificationClick) > 1.5 else { return }
+            self.openSettings(tool: nil)
+        }
     }
 
     // MARK: Tools on and off
