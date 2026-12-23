@@ -220,12 +220,8 @@ struct UpdateHeader: View {
 
             switch updater.state {
             case .available:
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(updater.items) { item in
-                        Label(item.fromVersion.map { "\(item.title) \($0) → \(item.toVersion)" } ?? "\(item.title) \(item.toVersion) (new)",
-                              systemImage: "arrow.down.circle")
-                            .font(.callout)
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(updater.items) { UpdateRow(item: $0, updater: updater) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
