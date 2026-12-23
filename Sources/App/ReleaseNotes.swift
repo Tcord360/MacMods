@@ -1,8 +1,8 @@
 // What's new in an update, for the popup you get by clicking it.
 //
 // The releases only say which commit they were built from, so the list comes from the commits
-// between the installed build and the new one. It's fetched from GitHub when a popup opens, not on
-// every check: GitHub allows 60 of these requests an hour without an account.
+// between the installed build and the new one. It's fetched once per update, ahead of time when there
+// are only a few: GitHub allows 60 of these requests an hour without an account.
 
 import Foundation
 

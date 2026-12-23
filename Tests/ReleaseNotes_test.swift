@@ -81,6 +81,29 @@ MainActor.assumeIsolated {
     Test.check("a tool in Modules lists the commits that touched it",
                own?.features.count == 1 && own?.changes.map(\.title) == ["Dropdown: groups with their own submenu"], "\(String(describing: own))")
 
+    // Checking asks for everything at once.
+    let checker = AppUpdater()
+    checker.notesLoader = loader
+    var asked = 0
+    checker.get = { @MainActor request in
+        asked += 1
+        try await Task.sleep(for: .seconds(0.4))
+        let url = request.url!
+        let source = ModuleSource.all.first { url.absoluteString.hasPrefix($0.releaseBase) }
+        let body: [String: Any] = source.map {
+            ["id": $0.toolID, "name": $0.name, "version": "1.0.3", "build": 3, "api": MacModAPI.version, "file": "x.macmod.zip"]
+        } ?? ["version": "1.0.0", "build": 0]
+        return (json(body), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+    let started = Date()
+    var finished = 0
+    for _ in 0..<2 { Task { @MainActor in await checker.check(); finished += 1 } }
+    _ = Test.wait(upTo: 15) { finished == 2 }
+    let took = Date().timeIntervalSince(started)
+    Test.check("a check takes about as long as one answer", finished == 2 && took < 2, String(format: "%.1f s", took))
+    Test.check("two checks at once ask only once", asked == ModuleSource.all.count + 1, "\(asked)")
+    Test.check("updates stay in menu order", checker.items.map(\.id) == ModuleSource.all.map(\.toolID), "\(checker.items.map(\.id))")
+
     // Click an update.
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)

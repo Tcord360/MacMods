@@ -225,12 +225,7 @@ struct UpdateHeader: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
-                    // Check again first, so the newest releases get installed, not the ones an
-                    // earlier check found.
-                    Task {
-                        await updater.check()
-                        if case .available = updater.state { await updater.install() }
-                    }
+                    Task { await updater.updateNow() }
                 } label: {
                     Label(updater.items.count == 1 ? "Update and Restart" : "Install \(updater.items.count) Updates and Restart",
                           systemImage: "arrow.down.circle.fill")

@@ -119,15 +119,19 @@ final class AppUpdater: ObservableObject {
         state = .available
     }
 
-    private func request(_ url: String) -> URLRequest {
+    /// Gets one of the small files that say which build is out.
+    var get: (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) }
+    private var checking: Task<Void, Never>?
+
+    private func request(_ url: String, timeout: TimeInterval = 30) -> URLRequest {
         var request = URLRequest(url: URL(string: url)!)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         return request
     }
 
     private func fetch<T: Decodable>(_ type: T.Type, _ url: String) async throws -> T {
-        let (data, response) = try await URLSession.shared.data(for: request(url))
+        let (data, response) = try await get(request(url, timeout: 10))
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 404 { throw AppUpdateError("not published yet") }
         guard code == 200 else { throw AppUpdateError("GitHub replied \(code)") }
@@ -136,26 +140,47 @@ final class AppUpdater: ObservableObject {
 
     // MARK: Check
 
+    /// Asks for everything at the same time, so it takes about as long as the slowest answer.
+    /// Checking while a check is running waits for that one.
     func check() async {
+        if let checking { return await checking.value }
         guard !isBusy else { return }
+        let task = Task { await runCheck() }
+        checking = task
+        await task.value
+        checking = nil
+        loadNotesAhead()
+    }
+
+    private func runCheck() async {
         state = .checking
+        async let hostAnswer = answer(HostRelease.self, hostBase + "version.json")
+        let moduleAnswers = await withTaskGroup(of: (Int, Result<ModuleRelease, Error>).self) { group in
+            for (i, source) in ModuleSource.all.enumerated() {
+                group.addTask { (i, await self.answer(ModuleRelease.self, source.releaseBase + "module.json")) }
+            }
+            var answers: [Int: Result<ModuleRelease, Error>] = [:]
+            for await (i, answer) in group { answers[i] = answer }
+            return answers
+        }
+
         var found: [UpdateItem] = []
         var problems: [String] = []
         var hostFailed: String?
 
-        do {
-            let host = try await fetch(HostRelease.self, hostBase + "version.json")
+        switch await hostAnswer {
+        case .success(let host):
             if host.build > currentBuild {
                 found.append(UpdateItem(kind: .host(host), title: "MacMod's", fromVersion: currentVersion, toVersion: host.version,
                                         fromBuild: currentBuild > 0 ? currentBuild : nil))
             }
-        } catch {
+        case .failure(let error):
             hostFailed = error.localizedDescription
         }
 
-        for source in ModuleSource.all {
-            do {
-                let module = try await fetch(ModuleRelease.self, source.releaseBase + "module.json")
+        for (i, source) in ModuleSource.all.enumerated() {
+            switch moduleAnswers[i] {
+            case .success(let module):
                 guard module.id == source.toolID, module.api == MacModAPI.version else {
                     if module.api != MacModAPI.version { problems.append("\(source.name) needs a newer MacMod's") }
                     continue
@@ -166,8 +191,10 @@ final class AppUpdater: ObservableObject {
                                             fromVersion: installed?.version, toVersion: module.version,
                                             fromBuild: installed.flatMap { $0.build > 0 ? $0.build : nil }))
                 }
-            } catch {
+            case .failure(let error):
                 problems.append("\(source.name): \(error.localizedDescription)")
+            case nil:
+                break
             }
         }
 
@@ -182,7 +209,24 @@ final class AppUpdater: ObservableObject {
         }
     }
 
+    private func answer<T: Decodable>(_ type: T.Type, _ url: String) async -> Result<T, Error> {
+        do { return .success(try await fetch(type, url)) } catch { return .failure(error) }
+    }
+
+    /// Gets the "what's new" lists before anyone asks, so their popups open filled in. Not for a
+    /// long list of updates: GitHub allows 60 of these requests an hour.
+    private func loadNotesAhead() {
+        guard items.count <= 4 else { return }
+        for item in items { Task { _ = try? await releaseNotes(for: item) } }
+    }
+
     // MARK: Install
+
+    /// Checks again first, so the newest releases get installed, not the ones an earlier check found.
+    func updateNow() async {
+        await check()
+        if case .available = state { await install() }
+    }
 
     /// Installs every available update (tools first, then MacMod's), then restarts.
     func install() async {

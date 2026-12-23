@@ -293,9 +293,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         return item
     }
 
-    /// The update item in the menu was found by an earlier check, so check again first: a newer
-    /// release may be out by now, and you should get that one straight away.
-    @objc private func confirmUpdate() { checkForUpdates() }
+    /// The updates in the menu are known already, so ask right away. Update checks again before it
+    /// installs, so a release that came out since then is included.
+    @objc private func confirmUpdate() { showUpdateAlert() }
 
     private func showUpdateAlert() {
         NSApp.activate(ignoringOtherApps: true)
@@ -307,7 +307,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         alert.addButton(withTitle: "What's New…")
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            Task { await updater.install() }
+            Task {
+                await updater.updateNow()
+                showCheckResult()   // only gets here when it didn't restart
+            }
         case .alertThirdButtonReturn:
             // The updates are listed in Settings; open the first one's popup there.
             openSettings(tool: nil)
@@ -321,30 +324,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     @objc private func checkForUpdates() {
         Task {
             await updater.check()
-            switch updater.state {
-            case .available:
-                showUpdateAlert()
-            case .upToDate:
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.messageText = "Everything is up to date"
-                var lines = ["MacMod's \(updater.currentVersion)"]
-                for tool in tools {
-                    if let m = modules[tool.toolID] { lines.append("\(tool.title) \(m.version)") }
-                }
-                if !updater.checkProblems.isEmpty { lines.append("\nCouldn't check: " + updater.checkProblems.joined(separator: "; ")) }
-                alert.informativeText = lines.joined(separator: "\n")
-                alert.runModal()
-            case .failed(let message):
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = "Couldn't check for updates"
-                alert.informativeText = message
-                alert.runModal()
-            default:
-                break
+            if case .available = updater.state { showUpdateAlert() } else { showCheckResult() }
+        }
+    }
+
+    private func showCheckResult() {
+        switch updater.state {
+        case .upToDate:
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Everything is up to date"
+            var lines = ["MacMod's \(updater.currentVersion)"]
+            for tool in tools {
+                if let m = modules[tool.toolID] { lines.append("\(tool.title) \(m.version)") }
             }
+            if !updater.checkProblems.isEmpty { lines.append("\nCouldn't check: " + updater.checkProblems.joined(separator: "; ")) }
+            alert.informativeText = lines.joined(separator: "\n")
+            alert.runModal()
+        case .failed(let message):
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Couldn't update"
+            alert.informativeText = message
+            alert.runModal()
+        default:
+            break
         }
     }
 
