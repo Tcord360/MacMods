@@ -246,7 +246,6 @@ final class WallpaperEngine: ObservableObject {
             for (place, window) in windows {
                 guard let id = window.itemID, playbacks[id] != nil, window.isOnActiveSpace,
                       let screen = NSScreen.screens.first(where: { $0.uuid == place.display }),
-                      window.occlusionState.contains(.visible) || !window.isVisible,
                       !Coverage.isCovered(screen, by: others) else { continue }
                 seen.insert(id)
             }
@@ -273,8 +272,9 @@ final class WallpaperEngine: ObservableObject {
     }
 }
 
-/// How much of a screen other apps' windows hide. macOS itself counts the desktop as visible as
-/// long as the strip behind the menu bar or Dock is.
+/// How much of a screen other apps' windows hide. macOS's own answer (a window's occlusionState) is no
+/// use here: it counts the desktop as visible as long as the strip behind the menu bar or Dock is, and
+/// on macOS 26 as hidden while it's in plain sight.
 @MainActor
 enum Coverage {
     /// Where the normal windows on screen are, measured from the top left. Needs no permission.

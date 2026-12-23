@@ -113,10 +113,6 @@ MainActor.assumeIsolated {
     _ = Test.script("tell application \"System Events\" to set visible of every process whose visible is true and name is not \"Finder\" to false")
     _ = Test.script("tell application \"Finder\" to close every window")
     Test.check("the first one went on the desktop", library.choices.everywhere == r.id)
-    print("Occlusion: \(tool.engine.windows.values.map { $0.occlusionState.contains(.visible) })")
-    for info in CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [] {
-        print("  window \(info[kCGWindowLayer as String] ?? "?"): \(info[kCGWindowOwnerName as String] ?? "?") / \(info[kCGWindowName as String] ?? "") \(info[kCGWindowBounds as String] ?? "") alpha \(info[kCGWindowAlpha as String] ?? "")")
-    }
     Test.check("it plays", Test.wait(upTo: 8) { tool.engine.isPlaying(r.id) }, "\(tool.engine.paused.map(\.label) ?? "not paused")")
     Test.wait(1.5)
     Test.check("and you see it", seen() == "red", seen())
