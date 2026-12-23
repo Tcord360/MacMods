@@ -1,0 +1,266 @@
+import AppKit
+import AVFoundation
+
+setvbuf(stdout, nil, _IOLBF, 0)
+NSApplication.shared.setActivationPolicy(.accessory)
+
+/// A one-color video with sound off, 60 frames a second, like a heavy download.
+func makeVideo(_ url: URL, _ color: CGColor, seconds: Int = 2) async throws {
+    let size = CGSize(width: 1280, height: 720)
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: size.width, kCVPixelBufferHeightKey as String: size.height])
+    writer.add(input)
+    writer.startWriting()
+    writer.startSession(atSourceTime: .zero)
+    for frame in 0..<(seconds * 60) {
+        while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer!), width: Int(size.width), height: Int(size.height),
+                                bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer!), space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        context.setFillColor(color)
+        context.fill(CGRect(origin: .zero, size: size))
+        context.setFillColor(.white)
+        context.fill(CGRect(x: frame * 8, y: 0, width: 40, height: 40))
+        CVPixelBufferUnlockBaseAddress(buffer!, [])
+        adaptor.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 60))
+    }
+    input.markAsFinished()
+    await writer.finishWriting()
+}
+
+MainActor.assumeIsolated {
+    let fm = FileManager.default
+    let place = fm.temporaryDirectory.appendingPathComponent("wallpaper-test-\(UUID().uuidString)")
+    try! fm.createDirectory(at: place, withIntermediateDirectories: true)
+    let suite = "com.tcord360.macmods.wallpaper-test"
+    UserDefaults.standard.removePersistentDomain(forName: suite)
+
+    /// Runs async work while the app keeps going.
+    @MainActor func run(_ seconds: TimeInterval = 90, _ work: @escaping @MainActor () async -> Void) {
+        var done = false
+        Task { @MainActor in await work(); done = true }
+        if !Test.wait(upTo: seconds, until: { done }) { Test.check("finished in time", false) }
+    }
+
+    /// The color in the middle of the screen, as a person sees it.
+    @MainActor func seen() -> String {
+        let file = place.appendingPathComponent("seen.png")
+        Test.run("/usr/sbin/screencapture", ["-x", file.path])
+        guard let data = try? Data(contentsOf: file), let rep = NSBitmapImageRep(data: data),
+              let color = rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB) else { return "nothing" }
+        let (r, g, b) = (color.redComponent, color.greenComponent, color.blueComponent)
+        if r > 0.6, g < 0.45, b < 0.45 { return "red" }
+        if g > 0.6, r < 0.45, b < 0.45 { return "green" }
+        if b > 0.6, r < 0.45, g < 0.45 { return "blue" }
+        return String(format: "%.2f %.2f %.2f", r, g, b)
+    }
+
+    let red = place.appendingPathComponent("Red.mp4"), green = place.appendingPathComponent("Green.mp4")
+    run {
+        try! await makeVideo(red, CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        try! await makeVideo(green, CGColor(red: 0, green: 1, blue: 0, alpha: 1))
+    }
+    let blue = place.appendingPathComponent("Blue.png")
+    let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1600, pixelsHigh: 1000, bitsPerSample: 8, samplesPerPixel: 4,
+                                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+    NSColor(deviceRed: 0, green: 0, blue: 1, alpha: 1).setFill()
+    NSRect(x: 0, y: 0, width: 1600, height: 1000).fill()
+    NSGraphicsContext.current = nil
+    try! image.representation(using: .png, properties: [:])!.write(to: blue)
+
+    // A catalog like Apple's, away from the real one.
+    let system = place.appendingPathComponent("com.apple.wallpaper")
+    let apple = system.appendingPathComponent("aerials/manifest/entries.json")
+    try! fm.createDirectory(at: apple.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! Data(#"{"version":1,"assets":[{"id":"apple-1"}],"categories":[{"id":"apple-c"}]}"#.utf8).write(to: apple)
+    let domain = "com.tcord360.macmods.aerial-test"
+    let lockVideo = LockScreenVideo(root: system, domain: domain, restartsAgent: false)
+
+    let library = WallpaperLibrary(folder: place.appendingPathComponent("library"), suite: suite)
+    let tool = LiveWallpapersTool(library: library, lockVideo: lockVideo)
+    tool.engine.onBattery = { false }
+    tool.start()
+    print("Displays: \(NSScreen.screens.map(\.uuid)), Spaces: \(Spaces.all())")
+    Test.check("nothing covers macOS's wallpaper at first", tool.engine.windows.isEmpty)
+
+    // Adding.
+    run { await library.add([red, green, blue]) }
+    Test.check("two videos and a picture are in", library.items.count == 3, library.problem ?? "")
+    guard library.items.count == 3 else { Test.finish() }
+    let (r, g, b) = (library.items[0], library.items[1], library.items[2])
+    let light = library.desktopFile(of: r)
+    print("Desktop copy: \(light.lastPathComponent)")
+    run {
+        let asset = AVURLAsset(url: light)
+        let track = try? await asset.loadTracks(withMediaType: .video).first
+        let rate = (try? await track?.load(.nominalFrameRate)) ?? 0
+        let length = (try? await asset.load(.duration).seconds) ?? 0
+        let format = (try? await track?.load(.formatDescriptions))?.first.map { CMFormatDescriptionGetMediaSubType($0) }
+        Test.check("the desktop copy is HEVC", format == kCMVideoCodecType_HEVC)
+        Test.check("at 30 frames a second", abs(rate - 30) < 1, "\(rate)")
+        Test.check("and as long as the original", abs(length - 2) < 0.1, "\(length)")
+    }
+
+    // On the desktop.
+    _ = Test.script("tell application \"System Events\" to set visible of every process whose visible is true and name is not \"Finder\" to false")
+    _ = Test.script("tell application \"Finder\" to close every window")
+    Test.check("the first one went on the desktop", library.choices.everywhere == r.id)
+    Test.check("it plays", Test.wait(upTo: 8) { tool.engine.isPlaying(r.id) }, "\(tool.engine.paused.map(\.label) ?? "not paused")")
+    Test.wait(1.5)
+    Test.check("and you see it", seen() == "red", seen())
+    Test.screenshot("livewallpapers-desktop")
+    let window = tool.engine.windows.values.first!
+    Test.check("under the desktop icons", window.level.rawValue < Int(CGWindowLevelForKey(.desktopIconWindow)))
+    Test.check("clicks go through", window.ignoresMouseEvents)
+
+    // Every wallpaper layer, lowest last, to see what macOS puts where.
+    for info in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] {
+        guard let layer = info[kCGWindowLayer as String] as? Int, layer < -1000 else { continue }
+        print("  layer \(layer): \(info[kCGWindowOwnerName as String] ?? "?") / \(info[kCGWindowName as String] ?? "")")
+    }
+
+    library.choices.everywhere = b.id
+    Test.wait(1)
+    Test.check("a picture works too", seen() == "blue", seen())
+    Test.check("and plays nothing", !tool.engine.hasVideo)
+    library.choices.everywhere = r.id
+    _ = Test.wait(upTo: 5) { tool.engine.isPlaying(r.id) }
+
+    // Pausing.
+    let cover = NSWindow(contentRect: NSScreen.screens[0].visibleFrame, styleMask: .borderless, backing: .buffered, defer: false)
+    cover.backgroundColor = .gray
+    cover.isReleasedWhenClosed = false
+    cover.orderFrontRegardless()
+    Test.check("pauses when covered", Test.wait(upTo: 5) { !tool.engine.isPlaying(r.id) && tool.engine.paused == .covered })
+    cover.close()
+    Test.check("goes on when uncovered", Test.wait(upTo: 5) { tool.engine.isPlaying(r.id) })
+    tool.engine.onBattery = { true }
+    tool.engine.updatePlayback()
+    Test.check("pauses on battery", !tool.engine.isPlaying(r.id) && tool.engine.paused == .battery)
+    library.pauseOnBattery = false
+    Test.check("unless you don't want that", tool.engine.isPlaying(r.id))
+    tool.engine.onBattery = { false }
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+    Test.check("pauses when the screen turns off", Test.wait(upTo: 2) { !tool.engine.isPlaying(r.id) })
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+    Test.check("and goes on after", Test.wait(upTo: 2) { tool.engine.isPlaying(r.id) })
+
+    // A second Space, made the way a person does.
+    /// A button in Mission Control, which the Dock shows.
+    @MainActor func missionControl(_ wanted: (String) -> Bool) -> AXUIElement? {
+        @MainActor func find(_ element: AXUIElement, _ depth: Int) -> AXUIElement? {
+            let role: String = AX.value(element, kAXRoleAttribute) ?? ""
+            let id: String = AX.value(element, kAXIdentifierAttribute) ?? ""
+            let title: String = AX.value(element, kAXTitleAttribute) ?? AX.value(element, kAXDescriptionAttribute) ?? ""
+            if role == kAXButtonRole, wanted(id) || wanted(title) { return element }
+            guard depth < 8 else { return nil }
+            for child in AX.value(element, kAXChildrenAttribute) as [AXUIElement]? ?? [] {
+                if let found = find(child, depth + 1) { return found }
+            }
+            return nil
+        }
+        return find(AX.app(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")[0].processIdentifier), 0)
+    }
+    @MainActor func go(to number: Int) {
+        Test.run("/usr/bin/open", ["-a", "Mission Control"])
+        Test.wait(2)
+        if let button = missionControl({ $0.hasSuffix("Desktop \(number)") }) {
+            AXUIElementPerformAction(button, kAXPressAction as CFString)
+        } else {
+            print("no Desktop \(number) in Mission Control")
+            Test.press(53)
+        }
+    }
+    if Spaces.all().count < 2 {
+        Test.run("/usr/bin/open", ["-a", "Mission Control"])
+        Test.wait(2)
+        if let button = missionControl({ $0 == "mc.spaces.add" }) {
+            print("Mission Control: added a desktop, \(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success)")
+        }
+        Test.wait(1.5)
+        Test.press(53)
+        Test.wait(2)
+    }
+    let spaces = Spaces.all()
+    if spaces.count > 1, let here = spaces.first(where: \.isCurrent), let other = spaces.first(where: { !$0.isCurrent }) {
+        library.choices.spaces[other.key] = g.id
+        Test.wait(1)
+        Test.check("each Space has a window", tool.engine.windows.count == spaces.count, "\(tool.engine.windows.keys)")
+        for (place, window) in tool.engine.windows {
+            Test.check("on its own Space only", Spaces.spaces(of: window) == [place.space ?? 0], "\(Spaces.spaces(of: window)) \(place)")
+        }
+        Test.check("this Space stays red", seen() == "red", seen())
+        go(to: other.number)
+        let went = Test.wait(upTo: 4) { Spaces.all().first(where: \.isCurrent)?.id != here.id }
+        if went {
+            Test.wait(1.5)
+            Test.check("the other Space is green", seen() == "green", seen())
+            Test.check("only what you see plays", tool.engine.isPlaying(g.id) && !tool.engine.isPlaying(r.id))
+            Test.screenshot("livewallpapers-second-space")
+            go(to: here.number)
+            Test.wait(2)
+        } else {
+            Test.check("Mission Control goes to the other Space", false)
+        }
+        library.choices.spaces = [:]
+        Test.wait(0.5)
+        Test.check("without exceptions one window does it again", tool.engine.windows.count == NSScreen.screens.count)
+    } else {
+        print("skip: no second Space here")
+    }
+
+    // The lock screen's catalog.
+    run(120) { @MainActor in
+        library.choices.lockScreen = r.id
+        while tool.lockScreen.progress != nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+    let video = system.appendingPathComponent("aerials/videos/\(LockScreenVideo.assetID).mov")
+    let ours = system.appendingPathComponent("aerials/macmods/entries.json")
+    #if arch(x86_64)
+    // Intel encoders don't make these layers, and macOS 27, the first with this, doesn't run on Intel.
+    let canConvert = false
+    #else
+    let canConvert = true
+    #endif
+    if !canConvert {
+        print("skip: lock screen video, \(tool.lockScreen.problem ?? "converted")")
+    } else if let problem = tool.lockScreen.problem {
+        Test.check("the lock screen video converts", false, problem)
+    } else {
+        let bytes = (try? Data(contentsOf: video)) ?? Data()
+        Test.check("the lock screen video has the layers macOS wants",
+                   bytes.range(of: Data("tscl".utf8)) != nil && bytes.range(of: Data("hvc1".utf8)) != nil, "\(bytes.count) bytes")
+        let catalog = (try? JSONSerialization.jsonObject(with: Data(contentsOf: ours))) as? [String: Any]
+        let ids = (catalog?["assets"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        Test.check("the catalog has Apple's and ours", ids == ["apple-1", LockScreenVideo.assetID], "\(ids)")
+        Test.check("macOS is pointed at it", lockVideo.setting("AerialManifestLocalPathOverride") as? String == ours.path)
+        Test.check("Apple's catalog is as it was", (try? String(contentsOf: apple, encoding: .utf8))?.contains(LockScreenVideo.assetID) == false)
+        Test.check("not chosen in System Settings yet", !lockVideo.isChosen)
+    }
+    Test.draw(tool.makeSettingsController(), "livewallpapers-settings")
+    library.choices.lockScreen = nil
+    Test.check("taking it off leaves nothing behind", !fm.fileExists(atPath: video.path) && !fm.fileExists(atPath: ours.path)
+               && lockVideo.setting("AerialManifestLocalPathOverride") == nil && lockVideo.setting("AerialManifestForceLocal") == nil)
+
+    // Removing and stopping.
+    library.remove(r)
+    Test.wait(0.5)
+    Test.check("a removed wallpaper leaves the desktop", tool.engine.windows.isEmpty && library.choices.everywhere == nil)
+    let again = WallpaperLibrary(folder: library.folder, suite: suite)
+    Test.check("the rest is still there after a restart", again.items == [g, b])
+    library.choices.everywhere = g.id
+    tool.stop()
+    Test.check("turned off, nothing is left on screen", tool.engine.windows.isEmpty)
+
+    UserDefaults.standard.removePersistentDomain(forName: suite)
+    try? fm.removeItem(at: place)
+    Test.finish()
+}
