@@ -133,6 +133,19 @@ struct EdgeSettings: Codable, Equatable {
     var sameDepth = true
     var showsOnScreen = true
     var haptics = HapticSettings()
+    var shapes = ShapeSettings()
+
+    /// Settings from before there were shapes keep working.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        edges = try saved.decode([Edge: EdgeStrip].self, forKey: .edges)
+        corners = try saved.decode([Corner: EdgeArea].self, forKey: .corners)
+        cornerSize = try saved.decode(Double.self, forKey: .cornerSize)
+        sameDepth = try saved.decode(Bool.self, forKey: .sameDepth)
+        showsOnScreen = try saved.decode(Bool.self, forKey: .showsOnScreen)
+        haptics = try saved.decode(HapticSettings.self, forKey: .haptics)
+        shapes = try saved.decodeIfPresent(ShapeSettings.self, forKey: .shapes) ?? ShapeSettings()
+    }
 
     init() {
         func strip(_ kind: SlideKind) -> EdgeStrip { EdgeStrip(areas: [EdgeArea(slide: SlideAction(kind: kind))]) }

@@ -223,6 +223,41 @@ MainActor.assumeIsolated {
     player.tap(side)
     Test.check("a tap in it can do something else", player.take().fired == [.mute])
 
+    // MARK: Shapes
+
+    /// A preset as a hand would draw it: about 30 mm, a bit uneven, turned and squashed.
+    func drawing(_ preset: ShapePreset, turned: Double = 0.12, reversed: Bool = false) -> [CGPoint] {
+        let corners = preset.points
+        var line: [CGPoint] = []
+        for (from, to) in zip(corners, corners.dropFirst()) {
+            for step in 0..<12 { line.append(CGPoint(x: from.x + (to.x - from.x) * Double(step) / 12, y: from.y + (to.y - from.y) * Double(step) / 12)) }
+        }
+        line.append(corners.last!)
+        if reversed { line.reverse() }
+        return line.enumerated().map { index, point in
+            let x = point.x * 30 + sin(Double(index) * 0.9) * 0.8, y = point.y * 26 + cos(Double(index) * 0.7) * 0.8
+            return CGPoint(x: 40 + x * cos(turned) - y * sin(turned), y: 20 + x * sin(turned) + y * cos(turned))
+        }
+    }
+    let all = ShapePreset.allCases.map { DrawnShape(name: $0.label, preset: $0) }
+    for preset in ShapePreset.allCases {
+        let found = [false, true].map { ShapeMatcher.match(drawing(preset, reversed: $0), all)?.preset }
+        Test.check("\(preset.label) is recognized, both ways around", found == [preset, preset], "\(found)")
+    }
+    let circle = [DrawnShape(name: "Circle", preset: .circle)]
+    Test.check("a square isn't a circle", ShapeMatcher.match(drawing(.square), circle) == nil)
+    let half = Array(drawing(.circle).prefix(300))
+    Test.check("half a circle isn't one", ShapeMatcher.match(half, circle) == nil, "\(half.count) points")
+    Test.check("a straight line is nothing", ShapeMatcher.match((0...30).map { CGPoint(x: 30 + Double($0), y: 40) }, all) == nil)
+    let own = (0...40).map { CGPoint(x: Double($0), y: 12 * sin(Double($0) / 40 * 4 * .pi)) }
+    let shapes = all + [DrawnShape(name: "Wave", drawn: ShapeMatcher.normalized(own))]
+    Test.check("a shape of your own", ShapeMatcher.match(own.map { CGPoint(x: 20 + $0.x * 1.3, y: 30 + $0.y * 1.2) }, shapes)?.name == "Wave")
+
+    var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
+    old["shapes"] = nil
+    let kept = try? JSONDecoder().decode(EdgeSettings.self, from: JSONSerialization.data(withJSONObject: old))
+    Test.check("a layout from before the shapes is kept", kept == settings)
+
     // What a touch looks like in memory.
     var record = [UInt8](repeating: 0, count: 192)
     record.withUnsafeMutableBytes { bytes in
@@ -318,6 +353,29 @@ MainActor.assumeIsolated {
     finger(nil)
     Test.check("moving out of the area cancels it", chosen() == "")
 
+    // MARK: Drawing with a key held
+
+    edges.settings.shapes.shapes = [DrawnShape(name: "Circle", preset: .circle, action: option("circle"))]
+    @MainActor func draw(_ points: [CGPoint]) {
+        for point in points.enumerated().filter({ $0.offset % 12 == 0 }).map(\.element) { finger(point) }
+        finger(points.last)
+        finger(nil)
+    }
+    draw(drawing(.circle))
+    Test.check("without the key, a circle is just pointing", chosen() == "")
+    Test.key(58, .maskAlternate, down: true)
+    draw(drawing(.circle))
+    Test.key(58, down: false)
+    Test.check("with it, it does its action", chosen() == "circle")
+    edges.recordsShape = true
+    Test.key(58, .maskAlternate, down: true)
+    draw(drawing(.zigzag))
+    Test.key(58, down: false)
+    Test.wait(0.2)
+    Test.check("a new shape can be drawn", edges.drawn.count > 3)
+    Test.draw(NSHostingController(rootView: ShapeRecorder(edges: edges) { _ in }), "trackpad-draw")
+    edges.recordsShape = false
+
     // MARK: Code
 
     let file = Test.out.appendingPathComponent("trackpad-code.txt")
@@ -355,10 +413,11 @@ MainActor.assumeIsolated {
     edges.settings[.corner(.bottomRight)].taps = [TapAction(kind: .lockScreen), TapAction(pattern: "..", kind: .app, target: "/System/Applications/Calculator.app")]
     while let spot = edges.settings[.bottom].insertion(at: 0.1, max: 4, minLength: 0.06) { edges.settings[.bottom].insert(EdgeArea(taps: [TapAction(kind: .shortcut)]), spot) }
     edges.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    edges.settings.shapes.shapes = [DrawnShape(name: "Circle", preset: .circle, action: TapAction(kind: .playPause)), DrawnShape(name: "Zigzag", preset: .zigzag)]
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
     for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {
-        let view = TrackpadSettingsView(edges: edges, selection: place, height: 1500)
+        let view = TrackpadSettingsView(edges: edges, selection: place, height: 1700)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
     }
     Test.draw(NSHostingController(rootView: ScriptEditor(draft: Script(name: "Dark mode", language: .appleScript, code: "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"), isSlide: true) { _ in }), "trackpad-code")

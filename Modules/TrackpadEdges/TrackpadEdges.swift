@@ -24,6 +24,9 @@ final class TrackpadEdges: ObservableObject {
     @Published private(set) var pads: [Trackpads.Pad] = []
 
     let touches = LiveTouches()
+    /// The last drawing, while the window for drawing a shape of your own is open.
+    @Published private(set) var drawn: [CGPoint] = []
+    var recordsShape = false { didSet { drawn = [] } }
     /// Whether `touches` is kept up to date.
     var showsTouches = false {
         didSet {
@@ -36,6 +39,7 @@ final class TrackpadEdges: ObservableObject {
     private struct Live {
         var settings: EdgeSettings
         var recognizers: [UInt64: EdgeRecognizer] = [:]
+        var drawings: [UInt64: Drawing] = [:]
         var showsTouches = false
         /// The pointer's place when the touch began, where it's kept while sliding.
         var pointer = CGPoint.zero
@@ -108,18 +112,39 @@ final class TrackpadEdges: ObservableObject {
         // A key that was really pressed; the keys this tool presses don't count.
         let typing = !contacts.isEmpty && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 0.3
         let pointer = CGEvent(source: nil)?.location ?? .zero
-        let (outputs, shows, deadline) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?) in
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let (outputs, shows, deadline, step, start) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?, Drawing.Step, CGPoint) in
             live.lastFrame = time
             if !live.wasTouched, !live.isHolding { live.pointer = pointer }
             live.wasTouched = !contacts.isEmpty
             var recognizer = live.recognizers[pad] ?? EdgeRecognizer()
+            var drawing = live.drawings[pad] ?? Drawing()
+            let step = drawing.update(contacts, isHeld: live.settings.shapes.key.isHeld(in: flags), time: time)
+            live.drawings[pad] = drawing
+            // A finger that's drawing can cross the edges.
+            if step == .going { _ = recognizer.cancel() }
             let outputs = recognizer.update(contacts, pad: size, settings: live.settings, time: time, typing: typing)
             live.recognizers[pad] = recognizer
-            return (outputs, live.showsTouches, recognizer.deadline)
+            return (outputs, live.showsTouches, recognizer.deadline, step, live.pointer)
         }
         if shows { DispatchQueue.main.async { MainActor.assumeIsolated { self.touches.contacts = contacts } } }
         deliver(outputs)
+        if case .finished(let points) = step {
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.drew(points, from: start) } }
+        }
         if let deadline { tick(at: deadline, pad) }
+    }
+
+    private func drew(_ points: [CGPoint], from start: CGPoint) {
+        guard isOn else { return }
+        if recordsShape {
+            drawn = points
+            return
+        }
+        let shapes = settings.shapes.shapes.filter { $0.action.kind != .none }
+        guard !shapes.isEmpty, let shape = ShapeMatcher.match(points, shapes) else { return }
+        CGWarpMouseCursorPosition(start)
+        actions.perform(shape.action, settings, for: shape.name)
     }
 
     /// Looks again when the pause after a tap is over.
@@ -139,6 +164,8 @@ final class TrackpadEdges: ObservableObject {
             case .leftMouseDown:
                 var swallow = false
                 var outputs: [EdgeRecognizer.Output] = []
+                // Clicking or dragging with the key held isn't drawing.
+                for pad in live.drawings.keys { live.drawings[pad]?.cancel() }
                 for pad in live.recognizers.keys {
                     guard let result = live.recognizers[pad]?.mouseDown(time: time) else { continue }
                     swallow = swallow || result.swallow

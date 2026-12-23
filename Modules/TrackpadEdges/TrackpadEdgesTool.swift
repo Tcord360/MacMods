@@ -39,7 +39,7 @@ final class TrackpadEdgesTool: NSObject, MacModPlugin {
 struct TrackpadSettingsView: View {
     @ObservedObject var edges: TrackpadEdges
     @State var selection = Place.edge(.top, 0)
-    var height = 740.0
+    var height = 780.0
 
     private var pad: CGSize { edges.padSize }
 
@@ -47,6 +47,7 @@ struct TrackpadSettingsView: View {
         // The trackpad stays in sight while the settings of an area scroll.
         VStack(spacing: 0) {
             PadEditor(edges: edges, selection: $selection).padding(.top, 16)
+            depth.frame(width: 452).padding(.vertical, 6)
             form
         }
         .frame(width: 540, height: height)
@@ -68,13 +69,17 @@ struct TrackpadSettingsView: View {
 
             AreaSettings(edges: edges, place: selection, area: area) { selection = $0 }
 
-            Section {
-                sizes
-            } header: {
-                Text("Size")
-            } footer: {
-                SectionNote("Click an area to choose what it does. Drag New area onto an edge to divide it, up to 8 areas at the top and bottom and 4 on the sides, and drag the lines between areas to resize them. They snap into place; hold ⌘ to place them exactly. Your fingers show up here as you touch the trackpad.")
+            if case .edge(let edge, let index) = selection {
+                Section {
+                    sizes(edge, index)
+                } header: {
+                    Text("Size")
+                } footer: {
+                    SectionNote("An edge can have up to 8 areas at the top and bottom and 4 on the sides. The lines between them snap into place; hold ⌘ to place them exactly.")
+                }
             }
+
+            ShapeSection(edges: edges)
 
             Section("Feel") {
                 Toggle("Clicks in the trackpad", isOn: $edges.settings.haptics.isOn)
@@ -113,24 +118,26 @@ struct TrackpadSettingsView: View {
 
     // MARK: Sizes
 
-    @ViewBuilder private var sizes: some View {
-        Group {
-            if case .edge(let edge, let index) = selection {
-                SizeRow(title: edges.settings.sameDepth ? "How far in from the edges" : "How far in from the \(edge.rawValue)", range: EdgeSettings.depths,
-                        millimeters: Binding { edges.settings[edge].depth } set: { edges.settings.setDepth($0, for: edge) })
-                Toggle("The same for every edge", isOn: Binding { edges.settings.sameDepth } set: {
-                    edges.settings.sameDepth = $0
-                    if $0 { edges.settings.setDepth(edges.settings[edge].depth, for: edge) }
-                })
-                if edges.settings[edge].areas.count > 1 {
-                    let own = edges.settings[edge].range(index)
-                    SizeRow(title: "Length of this area", range: edges.settings.lengths(index, of: edge, pad),
-                            millimeters: Binding { (own.upperBound - own.lowerBound) * edges.settings.span(edge, pad).length }
-                                set: { edges.settings.setLength($0, of: index, on: edge, pad) })
-                }
-            } else {
-                SizeRow(title: "Size of the corners", range: EdgeSettings.cornerSizes, millimeters: $edges.settings.cornerSize)
-            }
+    /// Right below the trackpad, so you see the areas grow.
+    @ViewBuilder private var depth: some View {
+        if case .edge(let edge, _) = selection {
+            SizeRow(title: edges.settings.sameDepth ? "How far in from the edges" : "How far in from the \(edge.rawValue)", range: EdgeSettings.depths,
+                    millimeters: Binding { edges.settings[edge].depth } set: { edges.settings.setDepth($0, for: edge) })
+        } else {
+            SizeRow(title: "Size of the corners", range: EdgeSettings.cornerSizes, millimeters: $edges.settings.cornerSize)
+        }
+    }
+
+    @ViewBuilder private func sizes(_ edge: Edge, _ index: Int) -> some View {
+        Toggle("Every edge as far in as this one", isOn: Binding { edges.settings.sameDepth } set: {
+            edges.settings.sameDepth = $0
+            if $0 { edges.settings.setDepth(edges.settings[edge].depth, for: edge) }
+        })
+        if edges.settings[edge].areas.count > 1 {
+            let own = edges.settings[edge].range(index)
+            SizeRow(title: "Length of this area", range: edges.settings.lengths(index, of: edge, pad),
+                    millimeters: Binding { (own.upperBound - own.lowerBound) * edges.settings.span(edge, pad).length }
+                        set: { edges.settings.setLength($0, of: index, on: edge, pad) })
         }
     }
 }

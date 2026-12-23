@@ -119,7 +119,7 @@ private struct SlideSettings: View {
     }
 }
 
-private struct TapSettings: View {
+struct TapSettings: View {
     /// Instead of the pattern, for an option in a menu.
     var title: String?
     @Binding var tap: TapAction

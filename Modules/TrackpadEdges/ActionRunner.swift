@@ -230,10 +230,12 @@ final class ActionRunner {
 
     // MARK: Taps
 
-    func perform(_ action: TapAction, _ settings: EdgeSettings) {
+    /// `shape`: the name of the shape that was drawn for it, to show that it was understood.
+    func perform(_ action: TapAction, _ settings: EdgeSettings, for shape: String? = nil) {
         use(settings)
         guard action.kind != .none else { return }
         click(sliding: false)
+        if let shape { show(action.kind.symbol, "\(shape): \(action.title)") }
         switch action.kind {
         case .none: return
         case .app, .file:

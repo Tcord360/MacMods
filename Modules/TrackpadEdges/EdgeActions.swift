@@ -149,7 +149,7 @@ enum TapKind: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .none: return "minus"
-        case .app: return "app.fill"
+        case .app: return "arrow.up.forward.app.fill"
         case .shortcut: return "square.stack.3d.up.fill"
         case .file: return "folder.fill"
         case .website: return "globe"

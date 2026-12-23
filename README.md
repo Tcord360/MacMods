@@ -43,6 +43,8 @@ Settings shows your trackpad at its real proportions, with your fingers on it as
 
 Only a single finger that starts inside an area counts, and a slider starts after 3 mm along the edge, so pointing, scrolling and clicking keep working (`EdgeRecognizer.swift`). While you slide, the pointer stays where it was.
 
+**Draw a shape** with one finger while you hold a key (⌥, unless you choose another) for an action: a circle, a check mark, an arrow and so on, or one you drew yourself (`Shapes.swift`).
+
 **Your own code** can be zsh, AppleScript or JavaScript. For a slide it runs once per step, with `DIRECTION` (`up` or `down`) and `STEPS` in its environment. It only runs as you saved it in Settings.
 
 macOS has no public way to read the trackpad outside an app's own windows, or to set the display's and keyboard's brightness, so this uses the private frameworks MultitouchSupport, DisplayServices and CoreBrightness. A macOS update can end that.

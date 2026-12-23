@@ -36,7 +36,6 @@ struct PadEditor: View {
                         ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 ForEach(Edge.allCases) { edge in
                     ForEach(edges.settings[edge].cuts.indices, id: \.self) { handle(edge, $0) }
                 }
@@ -49,12 +48,19 @@ struct PadEditor: View {
             }
             .frame(width: Self.width, height: height)
 
-            chip
-                .opacity(newArea == nil ? 1 : 0.4)
-                .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("editor"))
-                    .onChanged { newArea = $0.location }
-                    .onEnded { drop(at: $0.location) })
-                .help("Drag this onto an edge to give it one more area")
+            HStack(spacing: 10) {
+                chip
+                    .opacity(newArea == nil ? 1 : 0.4)
+                    .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("editor"))
+                        .onChanged { newArea = $0.location }
+                        .onEnded { drop(at: $0.location) })
+                    .help("Drag this onto an edge to give it one more area")
+                Text("Drag it onto an edge, then drag the lines between areas to resize them.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .frame(width: Self.width)
         }
         .overlay(alignment: .topLeading) {
             if let newArea { chip.position(newArea).allowsHitTesting(false) }
@@ -88,7 +94,7 @@ struct PadEditor: View {
         let area = edges.settings[at]
         let rect = scaled(edges.settings.rect(at, pad)).insetBy(dx: 1, dy: 1)
         let isSelected = selection == at
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        let shape = outline(at)
         return place(
             shape.fill(area.color.opacity(area.isOff ? 0.12 : isSelected ? 0.55 : 0.35))
                 .overlay { AreaIcons(area: area, size: rect.size) }
@@ -101,6 +107,13 @@ struct PadEditor: View {
                 .accessibilityAction { selection = at }
                 .help(edges.settings.label(at)),
             rect)
+    }
+
+    /// An area in a corner follows the round corner of the trackpad.
+    private func outline(_ at: Place) -> UnevenRoundedRectangle {
+        func radius(_ corner: Corner) -> Double { at == .corner(corner) ? 13 : 5 }
+        return UnevenRoundedRectangle(topLeadingRadius: radius(.topLeft), bottomLeadingRadius: radius(.bottomLeft),
+                                      bottomTrailingRadius: radius(.bottomRight), topTrailingRadius: radius(.topRight), style: .continuous)
     }
 
     // MARK: Boundaries
@@ -172,8 +185,10 @@ private struct AreaIcons: View {
         let symbols = ([area.slide.kind == .none ? nil : area.slide.kind.symbol] + area.activeTaps.map(\.kind.symbol)).compactMap { $0 }
         let long = max(size.width, size.height)
         let icon = min(15, max(7, min(size.width, size.height) * 0.5))
-        let room = max(1, Int(long / (icon + 7)))
-        let layout = size.width >= size.height ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 5))
+        let isWide = size.width >= size.height
+        // Symbols can be a good deal wider than they're high.
+        let room = max(1, Int((long - 4) / (icon * (isWide ? 1.7 : 1.2) + 5)))
+        let layout = isWide ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 5))
         layout {
             ForEach(Array(symbols.prefix(room).enumerated()), id: \.offset) { Image(systemName: $0.element) }
         }
