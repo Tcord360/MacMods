@@ -1,0 +1,300 @@
+// Does what the areas say.
+
+import AppKit
+
+@MainActor
+final class ActionRunner {
+    var haptics: Haptics?
+
+    private let hud = EdgeHUD()
+    private var showsOnScreen = true
+    private var feel = HapticSettings()
+
+    /// Millimeters for a level to go all the way, at normal speed.
+    private static let fullSlide = 80.0
+
+    // MARK: Slides
+
+    private enum Slide {
+        case level(Level, value: Double)
+        /// The media keys, for a level that can't be read or set, like the volume of some monitors.
+        case keys(up: MediaKey, down: MediaKey)
+        case playBar(NowPlaying.State?)
+        case scroll
+        case steps(Double)
+    }
+
+    private var action = SlideAction()
+    private var slide: Slide?
+    /// Millimeters that haven't become a step yet.
+    private var rest = 0.0
+    /// Millimeters since the last click in the trackpad.
+    private var travelled = 0.0
+    private var slideNumber = 0
+    private var movedPlayBar = false
+
+    func beginSlide(_ action: SlideAction, _ settings: EdgeSettings) {
+        use(settings)
+        endSlide()
+        self.action = action
+        rest = 0
+        travelled = 0
+        movedPlayBar = false
+        slideNumber += 1
+        switch action.kind {
+        case .none: return
+        case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
+        case .brightness: beginLevel(DisplayLevel(), .brightnessUp, .brightnessDown)
+        case .keyboardLight: beginLevel(KeyboardLightLevel(), .lightUp, .lightDown)
+        case .playBar:
+            slide = .playBar(nil)
+            let number = slideNumber
+            NowPlaying.shared.read { [weak self] state in
+                MainActor.assumeIsolated {
+                    guard let self, self.slideNumber == number, case .playBar = self.slide else { return }
+                    guard let state else {
+                        self.slide = nil
+                        self.show(action.kind.symbol, "Nothing to go through is playing")
+                        return
+                    }
+                    self.slide = .playBar(state)
+                    self.movePlayBar(self.rest)
+                }
+            }
+        case .scroll, .scrollSideways: slide = .scroll
+        case .tabs, .desktops, .zoom, .undo, .arrows, .keys, .script: slide = .steps(action.kind.step ?? 12)
+        }
+    }
+
+    private func beginLevel(_ level: Level, _ up: MediaKey, _ down: MediaKey) {
+        guard let value = level.get() else {
+            slide = .keys(up: up, down: down)
+            return
+        }
+        slide = .level(level, value: value)
+        show(action.kind.symbol, action.kind.label, value)
+    }
+
+    func slide(_ millimeters: Double) {
+        let distance = millimeters * action.speed
+        switch slide {
+        case .none: return
+        case .level(let level, let value):
+            let new = min(1, max(0, value + distance / Self.fullSlide))
+            guard new != value else { return }
+            slide = .level(level, value: new)
+            level.set(new)
+            show(action.kind.symbol, action.kind.label, new)
+            // The end feels firmer than the way there.
+            if new == 0 || new == 1 { click(feel.strength.stronger, sliding: true) } else { travel(millimeters) }
+        case .keys(let up, let down):
+            step(distance, 5) { ($0 ? up : down).press() }
+        case .playBar(let state):
+            // Until it's known what plays, the distance is kept for later.
+            rest += distance
+            if state != nil {
+                movePlayBar(rest)
+                travel(millimeters)
+            }
+        case .scroll:
+            scroll(distance)
+            travel(millimeters)
+        case .steps(let length):
+            var steps = 0
+            step(distance, length) { steps += $0 ? 1 : -1 }
+            if steps != 0 { take(steps) }
+        }
+    }
+
+    func endSlide() {
+        // The song jumps once, when the finger lets go.
+        if case .playBar(let state?) = slide, movedPlayBar { NowPlaying.shared.seek(to: state.elapsed) }
+        slide = nil
+        pendingSteps = 0
+    }
+
+    private func step(_ distance: Double, _ length: Double, _ each: (_ up: Bool) -> Void) {
+        rest += distance
+        while abs(rest) >= length {
+            each(rest > 0)
+            rest -= rest > 0 ? length : -length
+            click(sliding: true)
+        }
+    }
+
+    private func movePlayBar(_ distance: Double) {
+        guard case .playBar(var state?) = slide else { return }
+        // The whole bar for a song. In a long video that would jump minutes at a time.
+        let perMillimeter = min(state.duration / Self.fullSlide, 10)
+        state.elapsed = min(state.duration, max(0, state.elapsed + distance * perMillimeter))
+        slide = .playBar(state)
+        if distance != 0 {
+            rest = 0
+            movedPlayBar = true
+        }
+        show(action.kind.symbol, "\(Self.time(state.elapsed)) / \(Self.time(state.duration))", state.elapsed / state.duration)
+    }
+
+    private static func time(_ seconds: Double) -> String {
+        let all = Int(seconds)
+        let short = String(format: "%d:%02d", all / 60 % 60, all % 60)
+        return all < 3600 ? short : String(format: "%d:%02d:%02d", all / 3600, all / 60 % 60, all % 60)
+    }
+
+    private func scroll(_ distance: Double) {
+        rest += distance * 12
+        let points = Int32(rest)
+        guard points != 0 else { return }
+        rest -= Double(points)
+        let sideways = action.kind == .scrollSideways
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                wheel1: sideways ? 0 : points, wheel2: sideways ? -points : 0, wheel3: 0)?.post(tap: .cgSessionEventTap)
+    }
+
+    private func take(_ steps: Int) {
+        if action.kind == .script {
+            runSlideScript(steps)
+            return
+        }
+        guard let key = key(up: steps > 0) else { return }
+        for _ in 0..<abs(steps) { Keys.press(key.code, key.flags) }
+    }
+
+    private func key(up: Bool) -> (code: CGKeyCode, flags: CGEventFlags)? {
+        // macOS marks the arrow keys this way, and its own shortcuts look for that.
+        let arrow: CGEventFlags = [.maskSecondaryFn, .maskNumericPad]
+        switch action.kind {
+        case .tabs: return (48, up ? .maskControl : [.maskControl, .maskShift])
+        case .desktops: return (up ? 124 : 123, arrow.union(.maskControl))
+        case .arrows: return (up ? 124 : 123, arrow)
+        // The keys where = and - are on a US keyboard, for layouts that need Shift for them.
+        case .zoom: return (up ? Keys.code(for: "+") ?? Keys.code(for: "=") ?? 24 : Keys.code(for: "-") ?? 27, .maskCommand)
+        case .undo: return (Keys.code(for: "z") ?? 6, up ? [.maskCommand, .maskShift] : .maskCommand)
+        case .keys: return (up ? action.upKey : action.downKey).map { ($0.code, CGEventFlags(rawValue: $0.flags)) }
+        default: return nil
+        }
+    }
+
+    // Code of your own runs once at a time. Steps made meanwhile go to the next run together.
+    private var pendingSteps = 0
+    private var isRunningScript = false
+
+    private func runSlideScript(_ steps: Int) {
+        pendingSteps += steps
+        guard !isRunningScript, pendingSteps != 0, !action.script.isEmpty else { return }
+        let environment = ["DIRECTION": pendingSteps > 0 ? "up" : "down", "STEPS": "\(abs(pendingSteps))"]
+        pendingSteps = 0
+        isRunningScript = true
+        run(action.script, environment) { [weak self] in
+            self?.isRunningScript = false
+            self?.runSlideScript(0)
+        }
+    }
+
+    // MARK: Taps
+
+    func perform(_ action: TapAction, _ settings: EdgeSettings) {
+        use(settings)
+        guard action.kind != .none else { return }
+        click(sliding: false)
+        switch action.kind {
+        case .none: return
+        case .app, .file:
+            guard !action.target.isEmpty else { return missing(action) }
+            NSWorkspace.shared.open(URL(fileURLWithPath: action.target), configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+                if error != nil { DispatchQueue.main.async { MainActor.assumeIsolated { self?.show("exclamationmark.triangle.fill", "Couldn't open \(action.title)") } } }
+            }
+        case .website:
+            guard let url = Self.website(action.target) else { return missing(action) }
+            NSWorkspace.shared.open(url)
+        case .shortcut:
+            guard !action.target.isEmpty else { return missing(action) }
+            show(action.kind.symbol, action.title)
+            Command.run("/usr/bin/shortcuts", ["run", action.target]) { [weak self] worked, _ in
+                if !worked { self?.show("exclamationmark.triangle.fill", "\(action.title) didn't work") }
+            }
+        case .key:
+            guard let key = action.key else { return missing(action) }
+            key.press()
+        case .script:
+            guard !action.script.isEmpty else { return missing(action) }
+            run(action.script, [:]) {}
+        case .playPause: MediaKey.playPause.press()
+        case .nextTrack: MediaKey.next.press()
+        case .previousTrack: MediaKey.previous.press()
+        case .mute: MediaKey.mute.press()
+        case .skipAhead: skip(action, Double(action.seconds))
+        case .skipBack: skip(action, -Double(action.seconds))
+        case .missionControl: missionControl([])
+        case .showDesktop: missionControl(["1"])
+        case .lockScreen: Keys.press(Keys.code(for: "q") ?? 12, [.maskCommand, .maskControl])
+        case .screenshot: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
+        case .sleepDisplay: Command.run("/usr/bin/pmset", ["displaysleepnow"]) { _, _ in }
+        }
+        if [.nextTrack, .previousTrack].contains(action.kind) { show(action.kind.symbol, action.title) }
+    }
+
+    static func website(_ text: String) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        return URL(string: text.contains(":") ? text : "https://" + text)
+    }
+
+    private func skip(_ action: TapAction, _ seconds: Double) {
+        NowPlaying.shared.read { [weak self] state in
+            MainActor.assumeIsolated {
+                guard let state else {
+                    self?.show(action.kind.symbol, "Nothing to skip in is playing")
+                    return
+                }
+                let new = min(state.duration, max(0, state.elapsed + seconds))
+                NowPlaying.shared.seek(to: new)
+                self?.show(action.kind.symbol, "\(Self.time(new)) / \(Self.time(state.duration))", new / state.duration)
+            }
+        }
+    }
+
+    private func missionControl(_ arguments: [String]) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.arguments = arguments
+        configuration.createsNewApplicationInstance = !arguments.isEmpty
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Mission Control.app"), configuration: configuration)
+    }
+
+    private func run(_ script: Script, _ environment: [String: String], _ done: @escaping @MainActor () -> Void) {
+        script.run(environment) { [weak self] worked, output in
+            MainActor.assumeIsolated {
+                let name = script.name.isEmpty ? "Your code" : script.name
+                if !worked { self?.show("exclamationmark.triangle.fill", "\(name) didn't work\(output.isEmpty ? "" : ": \(output.prefix(120))")") }
+                done()
+            }
+        }
+    }
+
+    // MARK: Feedback
+
+    private func use(_ settings: EdgeSettings) {
+        showsOnScreen = settings.showsOnScreen
+        feel = settings.haptics
+    }
+
+    private func click(_ strength: HapticSettings.Strength? = nil, sliding: Bool) {
+        if feel.isOn, sliding ? feel.onSlides : feel.onTaps { haptics?.click(strength ?? feel.strength) }
+    }
+
+    /// Clicks at even distances, for sliders without steps.
+    private func travel(_ millimeters: Double) {
+        travelled += millimeters
+        guard abs(travelled) >= feel.spacing else { return }
+        travelled = travelled.truncatingRemainder(dividingBy: feel.spacing)
+        click(sliding: true)
+    }
+
+    private func show(_ symbol: String, _ title: String, _ value: Double? = nil) {
+        if showsOnScreen { hud.show(symbol, title, value) }
+    }
+
+    private func missing(_ action: TapAction) {
+        show("exclamationmark.triangle.fill", "\(action.kind.label): choose which one in Settings")
+    }
+}

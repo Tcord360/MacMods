@@ -28,6 +28,7 @@ struct ModuleSource {
                      repo: "Tcord360/MacMin", oldAppID: "local.dockminimize", oldAppName: "Dock Minimize"),
         own("findercut", "Finder Cut & Paste", "scissors"),
         own("mouse", "Mouse Tools", "computermouse"),
+        own("trackpad", "Trackpad Edges", "rectangle.inset.filled"),
         own("windowswitcher", "Window Switcher", "macwindow.on.rectangle"),
         own("wallpaper", "Live Wallpapers", "photo.on.rectangle.angled"),
         ModuleSource(toolID: "screenshot", name: "Screenshots", symbol: "camera.viewfinder",
