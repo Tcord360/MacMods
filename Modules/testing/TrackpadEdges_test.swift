@@ -196,6 +196,33 @@ MainActor.assumeIsolated {
     player.tap(CGPoint(x: 20, y: 3)); player.tap(CGPoint(x: 100, y: 3))
     Test.check("skip at the ends", player.take().fired == [.skipBack, .skipAhead])
 
+    // A menu on the right edge.
+    player.wait(1)
+    player.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    let side = CGPoint(x: 117, y: 40)
+    player.touch([side])
+    player.wait(0.4)
+    Test.check("holding still opens the menu", player.take().began == [.menu])
+    player.touch([CGPoint(x: 116, y: 30)])
+    Test.check("and then the finger chooses", player.take() == [.slid(10)])
+    player.touch([CGPoint(x: 100, y: 30)])
+    Test.check("moving out of the area cancels", player.take() == [.strayed(true)])
+    player.touch([side])
+    Test.check("coming back doesn't", player.take().contains(.strayed(false)))
+    player.touch([])
+    Test.check("letting go ends it", player.take() == [.slideEnded])
+    player.slide(side, CGPoint(x: 117, y: 20))
+    Test.check("sliding opens it too", player.take().began == [.menu])
+    player.touch([side], after: 0.1)
+    swallowed = player.recognizer.mouseDown(time: player.time).swallow
+    player.wait(0.4)
+    Test.check("and pressing and holding", swallowed && player.take().began == [.menu])
+    player.touch([])
+    _ = player.take()
+    player.settings[.edge(.right, 0)].taps[0].kind = .mute
+    player.tap(side)
+    Test.check("a tap in it can do something else", player.take().fired == [.mute])
+
     // What a touch looks like in memory.
     var record = [UInt8](repeating: 0, count: 192)
     record.withUnsafeMutableBytes { bytes in
@@ -265,6 +292,32 @@ MainActor.assumeIsolated {
     mouse(.leftMouseUp, at: still)
     Test.check("other clicks get through", Seen.clicks == 2, "\(Seen.clicks)")
 
+    // MARK: The menu
+
+    func option(_ word: String) -> TapAction { TapAction(kind: .script, script: Script(name: word, code: "echo \(word) > '\(Test.out.path)/trackpad-menu.txt'")) }
+    @MainActor func chosen() -> String {
+        Test.wait(1)
+        defer { try? FileManager.default.removeItem(at: Test.out.appendingPathComponent("trackpad-menu.txt")) }
+        return ((try? String(contentsOf: Test.out.appendingPathComponent("trackpad-menu.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .newlines)
+    }
+    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .menu, options: [option("one"), option("two"), option("three")])
+    finger(CGPoint(x: 60, y: 77))
+    Test.wait(0.5)
+    Test.screenshot("trackpad-menu")
+    finger(nil)
+    Test.check("holding and letting go takes the middle option", chosen() == "two")
+    slide(CGPoint(x: 60, y: 77), CGPoint(x: 73, y: 77))
+    finger(nil)
+    Test.check("sliding takes the next one", chosen() == "three")
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 90, y: 77))
+    Test.screenshot("trackpad-menu-cancel")
+    finger(nil)
+    Test.check("Cancel is at the end", chosen() == "")
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 55, y: 77))
+    finger(CGPoint(x: 55, y: 50))
+    finger(nil)
+    Test.check("moving out of the area cancels it", chosen() == "")
+
     // MARK: Code
 
     let file = Test.out.appendingPathComponent("trackpad-code.txt")
@@ -301,9 +354,10 @@ MainActor.assumeIsolated {
     edges.settings[.corner(.topLeft)].taps = [TapAction(kind: .missionControl)]
     edges.settings[.corner(.bottomRight)].taps = [TapAction(kind: .lockScreen), TapAction(pattern: "..", kind: .app, target: "/System/Applications/Calculator.app")]
     while let spot = edges.settings[.bottom].insertion(at: 0.1, max: 4, minLength: 0.06) { edges.settings[.bottom].insert(EdgeArea(taps: [TapAction(kind: .shortcut)]), spot) }
+    edges.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
-    for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1))] {
+    for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {
         let view = TrackpadSettingsView(edges: edges, selection: place).frame(height: 1500)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
     }

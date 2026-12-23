@@ -19,12 +19,18 @@ struct EdgeRecognizer {
         case slideBegan(SlideAction)
         /// Millimeters since the last one. More than 0 is the direction in which the action goes up.
         case slid(Double)
+        /// The finger went out of the area, or came back. Only for menus, where that means cancel.
+        case strayed(Bool)
         case slideEnded
         case fired(TapAction)
     }
 
     static let slideStart = 3.0
     static let slideStartTime = 1.0
+    /// How long to hold still for a menu to open.
+    static let holdTime = 0.35
+    /// How far out of the area the finger can be before it counts as out, in millimeters.
+    static let strayMargin = 4.0
     static let tapMovement = 2.5
     static let pressMovement = 6.0
     /// A tap that takes longer than this is a long one.
@@ -39,6 +45,7 @@ struct EdgeRecognizer {
         var id: Int32
         var start: CGPoint
         var began: TimeInterval
+        var last: CGPoint
         var moved = 0.0
         var place: Place
         var area: EdgeArea
@@ -48,11 +55,20 @@ struct EdgeRecognizer {
         var wasPressed = false
     }
 
+    private struct Slide {
+        var id: Int32
+        var last: CGPoint
+        var edge: Edge
+        var sign: Double
+        var isMenu: Bool
+        var hasStrayed = false
+    }
+
     private enum Phase {
         case idle
         /// A finger is in an area, and it isn't clear yet what it's doing.
         case watching(Touch)
-        case sliding(id: Int32, last: CGPoint, horizontal: Bool, sign: Double)
+        case sliding(Slide)
         /// Whatever this is, it's not for us until all fingers are off.
         case ignoring
     }
@@ -70,7 +86,7 @@ struct EdgeRecognizer {
     private var tapped = -TimeInterval.infinity
 
     /// When `tick` has to be called, if nothing else happens before then.
-    var deadline: TimeInterval? { sequence?.deadline }
+    var deadline: TimeInterval? { [sequence?.deadline, menuTime].compactMap { $0 }.min() }
     var isSliding: Bool { if case .sliding = phase { return true } else { return false } }
 
     /// The fingers on the trackpad now. `typing`: a key was pressed a moment ago.
@@ -86,7 +102,7 @@ struct EdgeRecognizer {
                 phase = .ignoring
                 return []
             }
-            phase = .watching(Touch(id: first.id, start: first.at, began: time, place: place, area: settings[place]))
+            phase = .watching(Touch(id: first.id, start: first.at, began: time, last: first.at, place: place, area: settings[place]))
             if let sequence, sequence.place != place { return finishSequence() }
             return []
 
@@ -102,6 +118,7 @@ struct EdgeRecognizer {
             }
             let dx = finger.at.x - touch.start.x, dy = finger.at.y - touch.start.y
             touch.moved = max(touch.moved, hypot(dx, dy))
+            touch.last = finger.at
             phase = .watching(touch)
             guard touch.area.slide.kind != .none, touch.pressed == nil, case .edge(let edge, _) = touch.place else {
                 if touch.moved > Self.pressMovement { phase = .ignoring }
@@ -115,27 +132,44 @@ struct EdgeRecognizer {
                     phase = .ignoring
                     return []
                 }
-                // Right and up are up, unless it's reversed. The vertical axis runs down.
-                let sign = (edge.isHorizontal ? 1.0 : -1.0) * (touch.area.slide.reversed ? -1 : 1)
-                phase = .sliding(id: touch.id, last: finger.at, horizontal: edge.isHorizontal, sign: sign)
-                return finishSequence() + [.slideBegan(touch.area.slide)]
+                return begin(touch, edge)
             }
             return []
 
-        case .sliding(let id, let last, let horizontal, let sign):
-            guard let finger = contacts.first(where: { $0.id == id }) else {
+        case .sliding(var slide):
+            guard let finger = contacts.first(where: { $0.id == slide.id }) else {
                 phase = contacts.isEmpty ? .idle : .ignoring
                 return [.slideEnded]
             }
-            let distance = horizontal ? finger.at.x - last.x : finger.at.y - last.y
-            guard distance != 0 else { return [] }
-            phase = .sliding(id: id, last: finger.at, horizontal: horizontal, sign: sign)
-            return [.slid(distance * sign)]
+            let distance = slide.edge.isHorizontal ? finger.at.x - slide.last.x : finger.at.y - slide.last.y
+            slide.last = finger.at
+            var outputs: [Output] = distance == 0 ? [] : [.slid(distance * slide.sign)]
+            if slide.isMenu {
+                let hasStrayed = settings.position(finger.at, on: slide.edge, pad).distance > settings[slide.edge].depth + Self.strayMargin
+                if hasStrayed != slide.hasStrayed { outputs.append(.strayed(hasStrayed)) }
+                slide.hasStrayed = hasStrayed
+            }
+            phase = .sliding(slide)
+            return outputs
 
         case .ignoring:
             if contacts.isEmpty { phase = .idle }
             return []
         }
+    }
+
+    private mutating func begin(_ touch: Touch, _ edge: Edge) -> [Output] {
+        // Right and up are up, unless it's reversed. The vertical axis runs down.
+        let sign = (edge.isHorizontal ? 1.0 : -1.0) * (touch.area.slide.reversed ? -1 : 1)
+        phase = .sliding(Slide(id: touch.id, last: touch.last, edge: edge, sign: sign, isMenu: touch.area.slide.kind == .menu))
+        return finishSequence() + [.slideBegan(touch.area.slide)]
+    }
+
+    /// When the menu of the area that's being held opens.
+    private var menuTime: TimeInterval? {
+        guard case .watching(let touch) = phase, touch.area.slide.kind == .menu, case .edge = touch.place,
+              touch.pressed != nil || !touch.wasPressed && touch.moved <= Self.tapMovement else { return nil }
+        return (touch.pressed ?? touch.began) + Self.holdTime
     }
 
     // MARK: Presses
@@ -151,15 +185,16 @@ struct EdgeRecognizer {
         case .sliding: return (true, [])
         case .watching(var touch):
             if isForTap { return (true, []) }
-            guard !touch.area.activeTaps.isEmpty else {
+            let hasMenu = touch.area.slide.kind == .menu
+            guard hasMenu || !touch.area.activeTaps.isEmpty else {
                 phase = .ignoring
                 return (false, [])
             }
             touch.wasPressed = true
-            // Don't wait for the release if only a short press fits.
+            // Don't wait for the release if only a short press fits. Holding it could still open a menu.
             let so = sequence?.pattern ?? ""
             let fitting = touch.area.activeTaps.filter { $0.pattern.hasPrefix(so) }
-            if let only = fitting.first(where: { $0.pattern == so + "." }),
+            if !hasMenu, let only = fitting.first(where: { $0.pattern == so + "." }),
                fitting.allSatisfy({ $0.pattern == so || $0.pattern == so + "." }) {
                 sequence = nil
                 phase = .watching(touch)
@@ -206,8 +241,9 @@ struct EdgeRecognizer {
         return []
     }
 
-    /// Ends a pattern when the next tap doesn't come.
+    /// Opens a menu after holding, and ends a pattern when the next tap doesn't come.
     mutating func tick(_ time: TimeInterval) -> [Output] {
+        if let menuTime, time >= menuTime, case .watching(let touch) = phase, case .edge(let edge, _) = touch.place { return begin(touch, edge) }
         guard let sequence, time >= sequence.deadline else { return [] }
         if case .watching(let touch) = phase {
             // The next tap has started, so its end decides.

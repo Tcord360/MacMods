@@ -40,7 +40,7 @@ Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get
 
 ### Trackpad Edges
 
-Settings shows your trackpad at its real proportions, with your fingers on it as you touch it. Each edge can be divided into areas (8 at the top and bottom, 4 on the sides), and every area can have one action for a slide and others for a tap, a double tap, a triple tap or a pattern of short and long taps. **Media Controls** sets up a whole edge: previous and next at the ends, and the play bar between them.
+Settings shows your trackpad at its real proportions, with your fingers on it as you touch it. Each edge can be divided into areas (8 at the top and bottom, 4 on the sides), and every area can have one action for a slide and others for a tap, a double tap, a triple tap or a pattern of short and long taps. **Media Controls** sets up a whole edge: previous and next at the ends, and the play bar between them. **Choose from a menu** opens a small menu at the bottom of the screen when you hold or slide in an area; let go on an option to use it, or move your finger out of the area to cancel.
 
 Only a single finger that starts inside an area counts, and a slider starts after 3 mm along the edge, so pointing, scrolling and clicking keep working (`EdgeRecognizer.swift`). While you slide, the pointer stays where it was.
 

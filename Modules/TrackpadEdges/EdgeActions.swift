@@ -4,13 +4,14 @@ import CoreGraphics
 import Foundation
 
 enum SlideKind: String, Codable, CaseIterable, Identifiable {
-    case none, volume, brightness, keyboardLight, playBar, scroll, scrollSideways, tabs, desktops, zoom, undo, arrows, keys, script
+    case none, menu, volume, brightness, keyboardLight, playBar, scroll, scrollSideways, tabs, desktops, zoom, undo, arrows, keys, script
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .none: return "Nothing"
+        case .menu: return "Choose from a menu"
         case .volume: return "Volume"
         case .brightness: return "Display brightness"
         case .keyboardLight: return "Keyboard brightness"
@@ -30,6 +31,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .none: return "minus"
+        case .menu: return "filemenu.and.selection"
         case .volume: return "speaker.wave.2.fill"
         case .brightness: return "sun.max.fill"
         case .keyboardLight: return "light.max"
@@ -49,6 +51,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
     /// What happens when you slide in the direction that's chosen in Settings.
     var upLabel: String {
         switch self {
+        case .menu: return "To the right"
         case .volume: return "Louder"
         case .brightness, .keyboardLight: return "Brighter"
         case .playBar: return "Ahead"
@@ -66,7 +69,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
     /// Millimeters for one step, for the actions that go in steps.
     var step: Double? {
         switch self {
-        case .none, .volume, .brightness, .keyboardLight, .playBar, .scroll, .scrollSideways: return nil
+        case .none, .menu, .volume, .brightness, .keyboardLight, .playBar, .scroll, .scrollSideways: return nil
         case .desktops: return 25
         case .arrows: return 8
         case .tabs, .zoom, .undo, .keys, .script: return 12
@@ -92,6 +95,14 @@ struct SlideAction: Codable, Equatable {
     var upKey: KeyPress?
     var downKey: KeyPress?
     var script = Script()
+    /// What's in the menu, for `.menu`.
+    var options: [TapAction] = []
+    var hasCancel = true
+
+    var menuItems: [TapAction] { options.filter { $0.kind != .none } }
+
+    static let maxOptions = 8
+    static let firstOptions = [TapAction(kind: .screenshot), TapAction(kind: .missionControl), TapAction(kind: .lockScreen)]
 }
 
 enum Trigger: String, Codable, CaseIterable, Identifiable {

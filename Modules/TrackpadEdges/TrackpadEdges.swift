@@ -192,15 +192,16 @@ final class TrackpadEdges: ObservableObject {
                 }
             }
         case .slid(let distance): actions.slide(distance)
-        case .slideEnded: endSlide()
+        case .strayed(let out): actions.stray(out)
+        case .slideEnded: endSlide(finished: true)
         case .fired(let action): if isOn { actions.perform(action, settings) }
         }
     }
 
-    private func endSlide() {
+    private func endSlide(finished: Bool) {
         watchdog?.invalidate()
         watchdog = nil
-        actions.endSlide()
+        actions.endSlide(finished: finished, settings)
     }
 
     private func letGo() {
@@ -209,7 +210,7 @@ final class TrackpadEdges: ObservableObject {
             if !isOn { live.recognizers = [:] }
         }
         hold(false)
-        endSlide()
+        endSlide(finished: false)
     }
 
     /// Keeps the pointer where it was when the finger landed, or lets it go.

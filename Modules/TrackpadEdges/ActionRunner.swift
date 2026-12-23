@@ -7,11 +7,14 @@ final class ActionRunner {
     var haptics: Haptics?
 
     private let hud = EdgeHUD()
+    private let menu = MenuPanel()
     private var showsOnScreen = true
     private var feel = HapticSettings()
 
     /// Millimeters for a level to go all the way, at normal speed.
     private static let fullSlide = 80.0
+    /// Millimeters from one option in a menu to the next.
+    private static let optionLength = 9.0
 
     // MARK: Slides
 
@@ -22,6 +25,7 @@ final class ActionRunner {
         case playBar(NowPlaying.State?)
         case scroll
         case steps(Double)
+        case menu(position: Double, hasStrayed: Bool)
     }
 
     private var action = SlideAction()
@@ -35,7 +39,7 @@ final class ActionRunner {
 
     func beginSlide(_ action: SlideAction, _ settings: EdgeSettings) {
         use(settings)
-        endSlide()
+        endSlide(finished: false, settings)
         self.action = action
         rest = 0
         travelled = 0
@@ -43,6 +47,14 @@ final class ActionRunner {
         slideNumber += 1
         switch action.kind {
         case .none: return
+        case .menu:
+            let options = action.menuItems
+            guard !options.isEmpty else { return show(action.kind.symbol, "This menu has no options yet") }
+            // In the middle, so there's room to slide both ways.
+            let middle = Double((options.count - 1) / 2)
+            slide = .menu(position: middle, hasStrayed: false)
+            menu.show(options, hasCancel: action.hasCancel, chosen: Int(middle))
+            click(sliding: true)
         case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
         case .brightness: beginLevel(DisplayLevel(), .brightnessUp, .brightnessDown)
         case .keyboardLight: beginLevel(KeyboardLightLevel(), .lightUp, .lightDown)
@@ -99,6 +111,15 @@ final class ActionRunner {
         case .scroll:
             scroll(distance)
             travel(millimeters)
+        case .menu(let position, let hasStrayed):
+            guard !hasStrayed else { return }
+            let last = Double(action.menuItems.count - (action.hasCancel ? 0 : 1))
+            let new = min(last, max(0, position + distance / Self.optionLength))
+            slide = .menu(position: new, hasStrayed: false)
+            if Int(new.rounded()) != Int(position.rounded()) {
+                menu.choose(Int(new.rounded()))
+                click(sliding: true)
+            }
         case .steps(let length):
             var steps = 0
             step(distance, length) { steps += $0 ? 1 : -1 }
@@ -106,11 +127,27 @@ final class ActionRunner {
         }
     }
 
-    func endSlide() {
+    /// Out of the area means cancel, but the finger can still come back.
+    func stray(_ out: Bool) {
+        guard case .menu(let position, _) = slide else { return }
+        slide = .menu(position: position, hasStrayed: out)
+        menu.choose(out ? nil : Int(position.rounded()))
+        click(sliding: true)
+    }
+
+    /// `finished`: the finger let go, and it wasn't cut short by something else.
+    func endSlide(finished: Bool, _ settings: EdgeSettings) {
+        defer {
+            slide = nil
+            pendingSteps = 0
+        }
+        if case .menu(let position, let hasStrayed) = slide {
+            menu.hide()
+            let options = action.menuItems, index = Int(position.rounded())
+            if finished, !hasStrayed, options.indices.contains(index) { perform(options[index], settings) }
+        }
         // The song jumps once, when the finger lets go.
-        if case .playBar(let state?) = slide, movedPlayBar { NowPlaying.shared.seek(to: state.elapsed) }
-        slide = nil
-        pendingSteps = 0
+        if finished, case .playBar(let state?) = slide, movedPlayBar { NowPlaying.shared.seek(to: state.elapsed) }
     }
 
     private func step(_ distance: Double, _ length: Double, _ each: (_ up: Bool) -> Void) {
