@@ -45,6 +45,8 @@ final class LockScreenVideo {
     private var ourCatalog: URL { root.appendingPathComponent("aerials/macmods/entries.json") }
     private var video: URL { root.appendingPathComponent("aerials/videos/\(Self.assetID).mov") }
     private var thumbnail: URL { root.appendingPathComponent("aerials/thumbnails/\(Self.assetID).png") }
+    /// The same picture for the row the video is in. macOS looks for one of each.
+    private var rowThumbnail: URL { root.appendingPathComponent("aerials/thumbnails/\(Self.subcategoryID).png") }
 
     var isInstalled: Bool { setting(Self.pathKey) as? String == ourCatalog.path && FileManager.default.fileExists(atPath: video.path) }
 
@@ -65,6 +67,7 @@ final class LockScreenVideo {
         try await WallpaperLibrary.makeThumbnail(of: new, isVideo: true, at: thumbnail)
         try? fm.removeItem(at: video)
         try fm.moveItem(at: new, to: video)
+        try? fm.removeItem(at: rowThumbnail)
         markAsDownloaded()
         try use(makeCatalog(name: name))
         restartAgent()
@@ -77,7 +80,7 @@ final class LockScreenVideo {
             set(Self.pathKey, nil)
             set(Self.forceKey, nil)
         }
-        for file in [ourCatalog.deletingLastPathComponent(), video, thumbnail] { try? FileManager.default.removeItem(at: file) }
+        for file in [ourCatalog.deletingLastPathComponent(), video, thumbnail, rowThumbnail] { try? FileManager.default.removeItem(at: file) }
         restartAgent()
     }
 
@@ -95,10 +98,14 @@ final class LockScreenVideo {
     }
 
     /// macOS notes on each file where it downloaded it, and downloads it again when the catalog has
-    /// another address. Without the note it tries that with ours too, at every start.
+    /// another address. Without the note, or without the row's picture, it tries that with ours too,
+    /// at every start.
     private func markAsDownloaded() {
-        for file in [video, thumbnail] {
-            let address = Data(file.absoluteString.utf8)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: rowThumbnail.path) { try? fm.copyItem(at: thumbnail, to: rowThumbnail) }
+        // The row's picture has the same address in the catalog as the video's.
+        for (file, source) in [(video, video), (thumbnail, thumbnail), (rowThumbnail, thumbnail)] {
+            let address = Data(source.absoluteString.utf8)
             let result = address.withUnsafeBytes { setxattr(file.path, Self.sourceAttribute, $0.baseAddress, $0.count, 0, 0) }
             if result != 0 { NSLog("MacMod's: lock screen video: no \(Self.sourceAttribute) on \(file.lastPathComponent), error \(errno)") }
         }
