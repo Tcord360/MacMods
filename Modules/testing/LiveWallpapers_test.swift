@@ -247,6 +247,18 @@ MainActor.assumeIsolated {
         Test.check("macOS is pointed at it", lockVideo.setting("AerialManifestLocalPathOverride") as? String == ours.path)
         Test.check("Apple's catalog is as it was", (try? String(contentsOf: apple, encoding: .utf8))?.contains(LockScreenVideo.assetID) == false)
         Test.check("not chosen in System Settings yet", !lockVideo.isChosen)
+        /// Where macOS thinks it downloaded the video. Another address than the catalog's makes it try again.
+        func source() -> String? {
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            let count = getxattr(video.path, LockScreenVideo.sourceAttribute, &bytes, bytes.count, 0, 0)
+            return count < 0 ? nil : String(decoding: bytes.prefix(count), as: UTF8.self)
+        }
+        let ourAsset = (catalog?["assets"] as? [[String: Any]] ?? []).first { $0["id"] as? String == LockScreenVideo.assetID }
+        let address = ourAsset?["url-4K-SDR-240FPS"] as? String
+        Test.check("macOS has no reason to download it", address != nil && source() == address, source() ?? "no address")
+        removexattr(video.path, LockScreenVideo.sourceAttribute, 0)
+        lockVideo.refresh(name: r.name)
+        Test.check("nor for a video from before", address != nil && source() == address, source() ?? "no address")
         /// The assets in our catalog after a start of MacMod's.
         @MainActor func afterRefresh() -> [String] {
             lockVideo.refresh(name: r.name)

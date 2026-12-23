@@ -19,6 +19,7 @@ final class LockScreenVideo {
     static let subcategoryID = "7C0D3A60-51D2-4E0B-9B7E-6D61636D6F66"
     private static let pathKey = "AerialManifestLocalPathOverride"
     private static let forceKey = "AerialManifestForceLocal"
+    static let sourceAttribute = "SourceURL"
 
     static var isSupported: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 }
 
@@ -64,6 +65,7 @@ final class LockScreenVideo {
         try await WallpaperLibrary.makeThumbnail(of: new, isVideo: true, at: thumbnail)
         try? fm.removeItem(at: video)
         try fm.moveItem(at: new, to: video)
+        markAsDownloaded()
         try use(makeCatalog(name: name))
         restartAgent()
     }
@@ -82,6 +84,7 @@ final class LockScreenVideo {
     /// Takes over what Apple added to its catalog since. At every start.
     func refresh(name: String) {
         guard isInstalled else { return }
+        markAsDownloaded()   // videos added before this was done
         do {
             let new = try makeCatalog(name: name)
             if new != (try? Data(contentsOf: ourCatalog)) {
@@ -89,6 +92,16 @@ final class LockScreenVideo {
                 restartAgent()
             }
         } catch { NSLog("MacMod's: lock screen catalog: \(error)") }
+    }
+
+    /// macOS notes on each file where it downloaded it, and downloads it again when the catalog has
+    /// another address. Without the note it tries that with ours too, at every start.
+    private func markAsDownloaded() {
+        for file in [video, thumbnail] {
+            let address = Data(file.absoluteString.utf8)
+            let result = address.withUnsafeBytes { setxattr(file.path, Self.sourceAttribute, $0.baseAddress, $0.count, 0, 0) }
+            if result != 0 { NSLog("MacMod's: lock screen video: no \(Self.sourceAttribute) on \(file.lastPathComponent), error \(errno)") }
+        }
     }
 
     static func openSystemSettings() {
