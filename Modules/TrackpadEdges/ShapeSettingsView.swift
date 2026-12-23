@@ -89,7 +89,7 @@ struct ShapeRecorder: View {
             }
             TextField("Name", text: $name, prompt: Text("Name"))
             HStack {
-                Text("Draw again to replace it.").font(.caption).foregroundStyle(.secondary)
+                if !edges.drawn.isEmpty { Text("Draw again to replace it.").font(.caption).foregroundStyle(.secondary) }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {

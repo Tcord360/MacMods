@@ -47,7 +47,7 @@ struct TrackpadSettingsView: View {
         // The trackpad stays in sight while the settings of an area scroll.
         VStack(spacing: 0) {
             PadEditor(edges: edges, selection: $selection).padding(.top, 16)
-            depth.frame(width: 452).padding(.vertical, 6)
+            depth.frame(width: 452, alignment: .leading).padding(.vertical, 6)
             form
         }
         .frame(width: 540, height: height)

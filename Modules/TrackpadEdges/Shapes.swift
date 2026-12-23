@@ -122,7 +122,8 @@ enum ShapeMatcher {
         var best = Double.infinity
         for candidate in [shape, shape.reversed()] {
             for degrees in stride(from: -15.0, through: 15, by: 7.5) {
-                let turned = turn(candidate, degrees * .pi / 180)
+                // Scaled again, because a tilted square is wider than a straight one.
+                let turned = normalized(turn(candidate, degrees * .pi / 180))
                 for start in starts {
                     let sum = (0..<count).reduce(0.0) { sum, index in
                         let other = turned[(index + start) % count]
