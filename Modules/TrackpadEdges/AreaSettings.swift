@@ -289,7 +289,7 @@ struct ScriptEditor: View {
             ? "$DIRECTION is up or down, and $STEPS is the number of steps."
             : draft.language == .appleScript
                 ? "system attribute \"DIRECTION\" is up or down, and system attribute \"STEPS\" is the number of steps."
-                : "$.getenv('DIRECTION') is up or down, and $.getenv('STEPS') is the number of steps.")
+                : "After ObjC.import('stdlib'), $.getenv('DIRECTION') is up or down, and $.getenv('STEPS') is the number of steps.")
     }
 
     var body: some View {
