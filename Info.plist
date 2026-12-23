@@ -36,6 +36,10 @@
     <string>DroidDrop adds the photos it receives from your Android phone to your Photos library, so iCloud Photos can upload them.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>DroidDrop puts photos from your Android phone into an album in Photos.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>DroidDrop receives photos from your Android phone over your local network, and Clipboard Sync shares your clipboard with it.</string>
     <key>NSBonjourServices</key>
