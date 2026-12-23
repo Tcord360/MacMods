@@ -1,0 +1,369 @@
+import AppKit
+import SwiftUI
+
+setvbuf(stdout, nil, _IOLBF, 0)
+NSApplication.shared.setActivationPolicy(.accessory)
+
+/// What reaches the apps, seen from behind the tool's own tap.
+final class Seen {
+    static var clicks = 0
+    static var keys: [(code: Int64, flags: CGEventFlags)] = []
+}
+
+let pad = CGSize(width: 119, height: 80)
+
+/// Plays touches to a recognizer, with a clock of its own.
+struct Player {
+    var recognizer = EdgeRecognizer()
+    var settings: EdgeSettings
+    var time = 100.0
+    var out: [EdgeRecognizer.Output] = []
+
+    mutating func touch(_ points: [CGPoint], after: Double = 0.01, typing: Bool = false) {
+        time += after
+        out += recognizer.update(points.enumerated().map { Contact(id: Int32($0.offset), at: $0.element) }, pad: pad, settings: settings, time: time, typing: typing)
+    }
+
+    mutating func slide(_ from: CGPoint, _ to: CGPoint, steps: Int = 20) {
+        for step in 0...steps {
+            let part = Double(step) / Double(steps)
+            touch([CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)])
+        }
+        touch([])
+    }
+
+    mutating func tap(_ at: CGPoint, for length: Double = 0.1, pause: Double = 0.1) {
+        touch([at], after: pause)
+        touch([at], after: length / 2)
+        touch([], after: length / 2)
+    }
+
+    mutating func press(_ at: CGPoint, for length: Double = 0.1) -> Bool {
+        touch([at], after: 0.1)
+        let down = recognizer.mouseDown(time: time)
+        out += down.outputs
+        time += length
+        out += recognizer.mouseUp(time: time)
+        touch([])
+        return down.swallow
+    }
+
+    mutating func wait(_ seconds: Double) {
+        time += seconds
+        out += recognizer.tick(time)
+    }
+
+    /// What happened since the last time this was asked.
+    mutating func take() -> [EdgeRecognizer.Output] {
+        defer { out = [] }
+        return out
+    }
+}
+
+extension Array where Element == EdgeRecognizer.Output {
+    var fired: [TapKind] { compactMap { if case .fired(let action) = $0 { return action.kind } else { return nil } } }
+    var began: [SlideKind] { compactMap { if case .slideBegan(let action) = $0 { return action.kind } else { return nil } } }
+    var distance: Double { reduce(0) { if case .slid(let by) = $1 { return $0 + by } else { return $0 } } }
+}
+
+MainActor.assumeIsolated {
+    // MARK: The areas
+
+    var settings = EdgeSettings()
+    Test.check("the top edge is the keyboard's light", settings.place(at: CGPoint(x: 60, y: 3), pad) == .edge(.top, 0))
+    Test.check("the middle is nothing", settings.place(at: CGPoint(x: 60, y: 40), pad) == nil)
+    Test.check("just past the area is nothing", settings.place(at: CGPoint(x: 60, y: 8.5), pad) == nil)
+    Test.check("an unused corner belongs to its edges", settings.place(at: CGPoint(x: 5, y: 1), pad) == .edge(.top, 0) && settings.place(at: CGPoint(x: 1, y: 5), pad) == .edge(.left, 0))
+    settings[.corner(.topLeft)].taps[0].kind = .mute
+    Test.check("a used corner doesn't", settings.place(at: CGPoint(x: 5, y: 1), pad) == .corner(.topLeft))
+
+    settings.setDepth(12, for: .left)
+    Test.check("one size for every edge", Edge.allCases.allSatisfy { settings[$0].depth == 12 })
+    settings.sameDepth = false
+    settings.setDepth(5, for: .left)
+    Test.check("a size for one edge", settings[.left].depth == 5 && settings[.top].depth == 12)
+
+    for edge in Edge.allCases {
+        let shortest = EdgeSettings.minLength / settings.span(edge, pad).length
+        // Drops new areas wherever there's still room.
+        for _ in 0..<20 {
+            for at in stride(from: 0.02, to: 1, by: 0.05) {
+                guard let spot = settings[edge].insertion(at: at, max: edge.maxAreas, minLength: shortest) else { continue }
+                settings[edge].insert(EdgeArea(), spot)
+                Test.check("a new area lands where it was shown", settings[edge].range(spot.index).lowerBound == spot.range.lowerBound && abs(settings[edge].range(spot.index).upperBound - spot.range.upperBound) < 1e-9)
+            }
+        }
+        Test.check("\(edge.label) has at most \(edge.maxAreas) areas", settings[edge].areas.count <= edge.maxAreas && settings[edge].areas.count >= 4 && settings[edge].isValid, "\(settings[edge].areas.count): \(settings[edge].cuts)")
+        while settings[edge].areas.count > 1 { settings[edge].remove(settings[edge].areas.count / 2) }
+        Test.check("and goes back to one", settings[edge].cuts.isEmpty && settings[edge].isValid)
+    }
+
+    settings = EdgeSettings()
+    settings[.top].insert(EdgeArea(), settings[.top].insertion(at: 0.1, max: 8, minLength: 0.05)!)
+    var cut = settings.cut(0, of: .top, draggedTo: 0.505, pad, freely: false)
+    Test.check("a boundary snaps to the middle", cut.at == 0.5 && cut.snapped, "\(cut)")
+    cut = settings.cut(0, of: .top, draggedTo: 0.505, pad, freely: true)
+    Test.check("and not with ⌘", cut.at == 0.505 && !cut.snapped)
+    cut = settings.cut(0, of: .top, draggedTo: -1, pad, freely: true)
+    Test.check("an area can't get too short", abs(cut.at * settings.span(.top, pad).length - EdgeSettings.minLength) < 0.001, "\(cut)")
+    settings.setLength(25, of: 0, on: .top, pad)
+    Test.check("an area can be 2.5 cm", abs(settings.rect(.edge(.top, 0), pad).width - 25) < 0.001)
+    settings.useMediaControls(on: .top, skipping: false, pad)
+    Test.check("the media controls have 2.5 cm at both ends", [0, 2].allSatisfy { abs(settings.rect(.edge(.top, $0), pad).width - 25) < 0.001 })
+
+    let saved = try! JSONDecoder().decode(EdgeSettings.self, from: JSONEncoder().encode(settings))
+    Test.check("the layout can be saved", saved == settings)
+
+    // MARK: Fingers
+
+    var player = Player(settings: EdgeSettings())
+    player.slide(CGPoint(x: 40, y: 3), CGPoint(x: 80, y: 4))
+    var out = player.take()
+    Test.check("a slide to the right along the top goes up", out.began == [.keyboardLight] && out.distance > 30 && out.last == .slideEnded, "\(out.distance)")
+    player.slide(CGPoint(x: 3, y: 30), CGPoint(x: 3, y: 60))
+    out = player.take()
+    Test.check("a slide down the left side goes down", out.began == [.volume] && out.distance < -20, "\(out.distance)")
+    player.settings[.edge(.left, 0)].slide.reversed = true
+    player.slide(CGPoint(x: 3, y: 30), CGPoint(x: 3, y: 60))
+    Test.check("unless it's the other way around", player.take().distance > 20)
+
+    player.slide(CGPoint(x: 60, y: 40), CGPoint(x: 60, y: 1))
+    player.slide(CGPoint(x: 60, y: 2), CGPoint(x: 62, y: 50))
+    player.slide(CGPoint(x: 60, y: 2), CGPoint(x: 75, y: 40))
+    Test.check("pointing to and from an edge does nothing", player.take().isEmpty)
+    for step in 0...20 { player.touch([CGPoint(x: 40 + Double(step), y: 3), CGPoint(x: 60 + Double(step), y: 10)]) }
+    player.touch([])
+    player.touch([CGPoint(x: 40, y: 77)])
+    for step in 0...20 { player.touch([CGPoint(x: 40 + Double(step) / 2, y: 77), CGPoint(x: 60, y: 30 + Double(step))]) }
+    player.touch([])
+    Test.check("two fingers and a resting thumb do nothing", player.take().isEmpty)
+    player.touch([CGPoint(x: 40, y: 3)], typing: true)
+    player.slide(CGPoint(x: 40, y: 3), CGPoint(x: 80, y: 3))
+    Test.check("a palm while typing does nothing", player.take().isEmpty)
+    player.touch([CGPoint(x: 40, y: 3)])
+    Test.check("a click in a slider still clicks", !player.recognizer.mouseDown(time: player.time).swallow)
+    player.touch([])
+
+    let corner = CGPoint(x: 4, y: 4)
+    player.settings[.corner(.topLeft)] = EdgeArea(trigger: .press, taps: [TapAction(kind: .mute)])
+    player.tap(corner)
+    Test.check("press only: a tap does nothing, and still clicks", player.take().isEmpty && !player.recognizer.mouseDown(time: player.time).swallow)
+    var swallowed = player.press(corner)
+    out = player.take()
+    Test.check("a press works and doesn't click", swallowed && out.fired == [.mute], "\(out)")
+
+    player.settings[.corner(.topLeft)].trigger = .tapOrPress
+    player.wait(1)
+    player.tap(corner)
+    Test.check("a tap works right away", player.take().fired == [.mute])
+    Test.check("and the click macOS makes of it is kept away", player.recognizer.mouseDown(time: player.time + 0.05).swallow)
+    player.wait(1)
+    player.tap(corner, for: 0.8)
+    Test.check("resting a finger isn't a tap", player.take().isEmpty)
+
+    player.settings[.corner(.topLeft)].taps = [TapAction(pattern: ".", kind: .mute), TapAction(pattern: "..", kind: .app),
+                                               TapAction(pattern: "...", kind: .website), TapAction(pattern: ".-.", kind: .script)]
+    player.wait(1)
+    player.tap(corner)
+    Test.check("with a double tap, a single one waits", player.take().isEmpty)
+    player.wait(0.4)
+    Test.check("and then works", player.take().fired == [.mute])
+    player.tap(corner); player.tap(corner)
+    player.wait(0.4)
+    Test.check("double tap", player.take().fired == [.app])
+    player.tap(corner); player.tap(corner); player.tap(corner)
+    Test.check("triple tap, right away", player.take().fired == [.website])
+    player.tap(corner); player.tap(corner, for: 0.6); player.tap(corner)
+    Test.check("a pattern of short and long", player.take().fired == [.script])
+    player.tap(corner); player.tap(corner, for: 0.6)
+    player.wait(0.4)
+    Test.check("half a pattern does nothing", player.take().isEmpty)
+    _ = player.press(corner); _ = player.press(corner)
+    player.wait(0.4)
+    Test.check("a double press is a double tap", player.take().fired == [.app])
+    player.tap(corner)
+    player.slide(CGPoint(x: 60, y: 40), CGPoint(x: 90, y: 40))
+    player.wait(0.4)
+    Test.check("a tap and then pointing is one tap", player.take().fired == [.mute])
+
+    player.settings.useMediaControls(on: .top, skipping: true, pad)
+    player.tap(CGPoint(x: 60, y: 3))
+    Test.check("tap the play bar to pause", player.take().fired == [.playPause])
+    player.wait(1)
+    player.slide(CGPoint(x: 50, y: 3), CGPoint(x: 70, y: 3))
+    out = player.take()
+    Test.check("slide on it to go through the song", out.began == [.playBar] && out.fired.isEmpty)
+    player.tap(CGPoint(x: 20, y: 3)); player.tap(CGPoint(x: 100, y: 3))
+    Test.check("skip at the ends", player.take().fired == [.skipBack, .skipAhead])
+
+    // A menu on the right edge.
+    player.wait(1)
+    player.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    let side = CGPoint(x: 117, y: 40)
+    player.touch([side])
+    player.wait(0.4)
+    Test.check("holding still opens the menu", player.take().began == [.menu])
+    player.touch([CGPoint(x: 116, y: 30)])
+    Test.check("and then the finger chooses", player.take() == [.slid(10)])
+    player.touch([CGPoint(x: 100, y: 30)])
+    Test.check("moving out of the area cancels", player.take() == [.strayed(true)])
+    player.touch([side])
+    Test.check("coming back doesn't", player.take().contains(.strayed(false)))
+    player.touch([])
+    Test.check("letting go ends it", player.take() == [.slideEnded])
+    player.slide(side, CGPoint(x: 117, y: 20))
+    Test.check("sliding opens it too", player.take().began == [.menu])
+    player.touch([side], after: 0.1)
+    swallowed = player.recognizer.mouseDown(time: player.time).swallow
+    player.wait(0.4)
+    Test.check("and pressing and holding", swallowed && player.take().began == [.menu])
+    player.touch([])
+    _ = player.take()
+    player.settings[.edge(.right, 0)].taps[0].kind = .mute
+    player.tap(side)
+    Test.check("a tap in it can do something else", player.take().fired == [.mute])
+
+    // What a touch looks like in memory.
+    var record = [UInt8](repeating: 0, count: 192)
+    record.withUnsafeMutableBytes { bytes in
+        for (index, state) in [Int32(4), 5].enumerated() {
+            bytes.storeBytes(of: Int32(7 + index), toByteOffset: index * 96 + 16, as: Int32.self)
+            bytes.storeBytes(of: state, toByteOffset: index * 96 + 20, as: Int32.self)
+            bytes.storeBytes(of: 0.5, toByteOffset: index * 96 + 32, as: Float.self)
+            bytes.storeBytes(of: 1, toByteOffset: index * 96 + 36, as: Float.self)
+        }
+    }
+    let read = record.withUnsafeBytes { Trackpads.contacts($0.baseAddress, 2, pad) }
+    Test.check("touches are read, with the top at the top", read == [Contact(id: 7, at: CGPoint(x: 59.5, y: 0))], "\(read)")
+
+    // MARK: Real clicks and keys
+
+    let mask: CGEventMask = [CGEventType.leftMouseDown, .leftMouseUp, .keyDown].reduce(0) { $0 | (1 << CGEventMask($1.rawValue)) }
+    let watcher = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, event, _ in
+        if type == .keyDown { Seen.keys.append((event.getIntegerValueField(.keyboardEventKeycode), event.flags)) } else { Seen.clicks += 1 }
+        return Unmanaged.passUnretained(event)
+    }, userInfo: nil)!
+    CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, watcher, 0), .commonModes)
+
+    UserDefaults(suiteName: EdgeSettings.suite)?.removePersistentDomain(forName: EdgeSettings.suite)
+    let tool = TrackpadEdgesTool()
+    let edges = tool.edges
+    tool.start()
+    Test.wait(0.5)
+    print("Accessibility allowed: \(EventTap.isAllowed), trackpads: \(edges.pads.count)")
+
+    @MainActor func finger(_ point: CGPoint?) {
+        edges.touched(point.map { [Contact(id: 1, at: $0)] } ?? [], on: 1, size: pad, time: ProcessInfo.processInfo.systemUptime)
+        Test.wait(0.015)
+    }
+    @MainActor func slide(_ from: CGPoint, _ to: CGPoint) {
+        for step in 0...20 { finger(CGPoint(x: from.x + (to.x - from.x) * Double(step) / 20, y: from.y + (to.y - from.y) * Double(step) / 20)) }
+    }
+    @MainActor func mouse(_ type: CGEventType, at: CGPoint) {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+        Test.wait(0.1)
+    }
+
+    let still = CGPoint(x: 400, y: 5)
+    CGWarpMouseCursorPosition(still)
+    Test.wait(0.5)
+    Seen.keys = []
+    slide(CGPoint(x: 40, y: 77), CGPoint(x: 70, y: 77))
+    mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
+    Test.screenshot("trackpad-sliding")
+    finger(nil)
+    Test.wait(0.3)
+    Test.check("sliding along the bottom presses ⌃⇥", Seen.keys.count == 2 && Seen.keys.allSatisfy { $0.code == 48 && $0.flags.contains(.maskControl) }, "\(Seen.keys)")
+    mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
+    let after = CGEvent(source: nil)!.location
+    Test.check("the pointer moves again after sliding", abs(after.x - 500) < 2, "\(after)")
+
+    CGWarpMouseCursorPosition(still)
+    edges.settings[.corner(.topLeft)] = EdgeArea(trigger: .press, taps: [TapAction(kind: .key, key: KeyPress(code: 40, flags: CGEventFlags([.maskCommand, .maskAlternate]).rawValue, label: "⌥⌘K"))])
+    Seen.keys = []
+    Seen.clicks = 0
+    finger(corner)
+    mouse(.leftMouseDown, at: still)
+    mouse(.leftMouseUp, at: still)
+    finger(nil)
+    Test.wait(0.3)
+    Test.check("pressing a corner presses its keys, and no app gets the click", Seen.clicks == 0 && Seen.keys.count == 1 && Seen.keys.first?.code == 40, "\(Seen.clicks) clicks, \(Seen.keys)")
+    mouse(.leftMouseDown, at: still)
+    mouse(.leftMouseUp, at: still)
+    Test.check("other clicks get through", Seen.clicks == 2, "\(Seen.clicks)")
+
+    // MARK: The menu
+
+    @MainActor func option(_ word: String) -> TapAction { TapAction(kind: .script, script: Script(name: word, code: "echo \(word) > '\(Test.out.path)/trackpad-menu.txt'")) }
+    @MainActor func chosen() -> String {
+        Test.wait(1)
+        defer { try? FileManager.default.removeItem(at: Test.out.appendingPathComponent("trackpad-menu.txt")) }
+        return ((try? String(contentsOf: Test.out.appendingPathComponent("trackpad-menu.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .newlines)
+    }
+    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .menu, options: [option("one"), option("two"), option("three")])
+    finger(CGPoint(x: 60, y: 77))
+    Test.wait(0.5)
+    Test.screenshot("trackpad-menu")
+    finger(nil)
+    Test.check("holding and letting go takes the middle option", chosen() == "two")
+    slide(CGPoint(x: 60, y: 77), CGPoint(x: 73, y: 77))
+    finger(nil)
+    Test.check("sliding takes the next one", chosen() == "three")
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 90, y: 77))
+    Test.screenshot("trackpad-menu-cancel")
+    finger(nil)
+    Test.check("Cancel is at the end", chosen() == "")
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 55, y: 77))
+    finger(CGPoint(x: 55, y: 50))
+    finger(nil)
+    Test.check("moving out of the area cancels it", chosen() == "")
+
+    // MARK: Code
+
+    let file = Test.out.appendingPathComponent("trackpad-code.txt")
+    try? FileManager.default.removeItem(at: file)
+    edges.settings[.corner(.topLeft)].taps = [TapAction(pattern: "..", kind: .script, script: Script(code: "echo tapped > '\(file.path)'"))]
+    edges.settings[.corner(.topLeft)].trigger = .tapOrPress
+    for _ in 0..<2 { finger(corner); Test.wait(0.05); finger(nil); Test.wait(0.05) }
+    Test.check("a double tap runs your code", Test.wait(upTo: 5) { (try? String(contentsOf: file, encoding: .utf8)) == "tapped\n" })
+    edges.settings[.edge(.top, 0)].slide = SlideAction(kind: .script, script: Script(code: "echo $DIRECTION $STEPS >> '\(file.path)'"))
+    slide(CGPoint(x: 80, y: 3), CGPoint(x: 40, y: 3))
+    finger(nil)
+    Test.wait(1.5)
+    let lines = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    Test.check("a slide tells it which way", lines.contains("down 1") && !lines.contains("up"), lines.replacingOccurrences(of: "\n", with: ", "))
+    var answer: (Bool, String)?
+    Script(language: .appleScript, code: "return system attribute \"DIRECTION\"").run(["DIRECTION": "up"]) { answer = ($0, $1) }
+    _ = Test.wait(upTo: 15) { answer != nil }
+    Test.check("AppleScript works", answer?.0 == true && answer?.1 == "up", "\(String(describing: answer))")
+    answer = nil
+    Script(language: .javaScript, code: "ObjC.import('stdlib'); $.getenv('DIRECTION')").run(["DIRECTION": "up"]) { answer = ($0, $1) }
+    _ = Test.wait(upTo: 15) { answer != nil }
+    Test.check("JavaScript works", answer?.0 == true && answer?.1 == "up", "\(String(describing: answer))")
+
+    // MARK: What's playing
+
+    var played: NowPlaying.State??
+    NowPlaying.shared.read { played = .some($0) }
+    Test.check("asking what's playing gets an answer", Test.wait(upTo: 15) { played != nil }, "\(String(describing: played))")
+
+    // MARK: Settings
+
+    edges.settings = EdgeSettings()
+    edges.settings.useMediaControls(on: .top, skipping: false, pad)
+    edges.settings[.corner(.topLeft)].taps = [TapAction(kind: .missionControl)]
+    edges.settings[.corner(.bottomRight)].taps = [TapAction(kind: .lockScreen), TapAction(pattern: "..", kind: .app, target: "/System/Applications/Calculator.app")]
+    while let spot = edges.settings[.bottom].insertion(at: 0.1, max: 4, minLength: 0.06) { edges.settings[.bottom].insert(EdgeArea(taps: [TapAction(kind: .shortcut)]), spot) }
+    edges.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
+    Test.draw(tool.makeSettingsController(), "trackpad-settings")
+    for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {
+        let view = TrackpadSettingsView(edges: edges, selection: place, height: 1500)
+        Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
+    }
+    Test.draw(NSHostingController(rootView: ScriptEditor(draft: Script(name: "Dark mode", language: .appleScript, code: "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"), isSlide: true) { _ in }), "trackpad-code")
+
+    tool.stop()
+    UserDefaults(suiteName: EdgeSettings.suite)?.removePersistentDomain(forName: EdgeSettings.suite)
+    Test.finish()
+}

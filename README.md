@@ -7,6 +7,7 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Dock Minimize** | Click the Dock icon of the app you're already using and its windows minimize. | [MacMin](https://github.com/Tcord360/MacMin) |
 | **Finder Cut & Paste** | ⌘X on files in Finder and ⌘V in another folder moves them. | new, [Modules/FinderCut](Modules/FinderCut) |
 | **Mouse Tools** | A scroll direction for the mouse wheel that's separate from the trackpad's, even scroll steps, and side buttons that go back and forward. | new, [Modules/MouseTools](Modules/MouseTools) |
+| **Trackpad Edges** | Slide along an edge of the trackpad for volume, brightness and more, and tap or press areas and corners for apps, shortcuts, media controls or your own code. | new, [Modules/TrackpadEdges](Modules/TrackpadEdges) |
 | **Window Switcher** | Hold ⌥ and press Tab to switch between all open windows, with previews. | new, [Modules/WindowSwitcher](Modules/WindowSwitcher) |
 | **Live Wallpapers** | Your own videos or pictures as wallpaper, with a different one per display, per desktop and, on macOS 27, on the lock screen. | new, [Modules/LiveWallpapers](Modules/LiveWallpapers) |
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
@@ -22,7 +23,7 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 2. Open it the first time with right-click → **Open** (it's not notarized). If macOS still blocks it: System Settings → Privacy & Security → **Open Anyway**, or run `xattr -cr "/Applications/MacMod's.app"`.
 3. If the old apps are running, MacMod's offers to quit them. Then delete them from Applications and from System Settings → General → Login Items.
 4. Give MacMod's the permissions the tools need (Settings › General lists them):
-   - **Accessibility** for Dock Minimize, Finder Cut & Paste, Mouse Tools and Window Switcher
+   - **Accessibility** for Dock Minimize, Finder Cut & Paste, Mouse Tools, Trackpad Edges and Window Switcher
    - **Screen & System Audio Recording** for Screenshots, and for the previews in Window Switcher
    - Photos and Local Network for DroidDrop, Location for the weather widget and Wi-Fi Switcher (macOS asks when needed)
 
@@ -35,6 +36,16 @@ The wrench icon in the menu bar has a submenu per tool, with its quick actions, 
 **Settings › General › Menu Bar Dropdown** sets what the dropdown shows: drag modules into the order you want, and switch off the ones you don't want to see there. **Add Group** makes a submenu with a name of your choice; drag modules into it. A hidden module keeps running; to stop one, turn it off in Settings › Modules.
 
 Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get Settings back.
+
+### Trackpad Edges
+
+Settings shows your trackpad at its real proportions, with your fingers on it as you touch it. Each edge can be divided into areas (8 at the top and bottom, 4 on the sides), and every area can have one action for a slide and others for a tap, a double tap, a triple tap or a pattern of short and long taps. **Media Controls** sets up a whole edge: previous and next at the ends, and the play bar between them. **Choose from a menu** opens a small menu at the bottom of the screen when you hold or slide in an area; let go on an option to use it, or move your finger out of the area to cancel.
+
+Only a single finger that starts inside an area counts, and a slider starts after 3 mm along the edge, so pointing, scrolling and clicking keep working (`EdgeRecognizer.swift`). While you slide, the pointer stays where it was.
+
+**Your own code** can be zsh, AppleScript or JavaScript. For a slide it runs once per step, with `DIRECTION` (`up` or `down`) and `STEPS` in its environment. It only runs as you saved it in Settings.
+
+macOS has no public way to read the trackpad outside an app's own windows, or to set the display's and keyboard's brightness, so this uses the private frameworks MultitouchSupport, DisplayServices and CoreBrightness. A macOS update can end that.
 
 ### Live Wallpapers
 
@@ -55,6 +66,7 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Dock Minimize | [MacMin](https://github.com/Tcord360/MacMin) | `macmod` |
 | Finder Cut & Paste | this repository | `macmod-findercut` |
 | Mouse Tools | this repository | `macmod-mouse` |
+| Trackpad Edges | this repository | `macmod-trackpad` |
 | Window Switcher | this repository | `macmod-windowswitcher` |
 | Live Wallpapers | this repository | `macmod-wallpaper` |
 | Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |

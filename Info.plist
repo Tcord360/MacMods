@@ -27,7 +27,7 @@
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Desktop Widgets shows whether Bluetooth is on and the battery level of your Bluetooth devices.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Desktop Widgets uses this to switch Dark Mode and to show and control what's playing in Music or Spotify.</string>
+    <string>Desktop Widgets uses this to switch Dark Mode and to show and control what's playing in Music or Spotify. Your own code in Trackpad Edges uses it to control other apps.</string>
     <key>NSLocationUsageDescription</key>
     <string>Desktop Widgets uses your location to show the local weather. Wi-Fi Switcher needs Location Services because macOS only shows Wi-Fi network names to apps that have it.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
