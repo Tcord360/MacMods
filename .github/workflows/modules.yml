@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   modules:
-    runs-on: macos-15
+    # An Intel Mac, as in build.yml: GitHub's Apple silicon Macs often have a queue so long that it gives up
+    # on the run. Only the Live Wallpapers test of the lock screen's video needs Apple silicon, and is skipped.
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
