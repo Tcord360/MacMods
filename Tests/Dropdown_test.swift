@@ -4,6 +4,10 @@ import AppKit
 import SwiftUI
 
 MainActor.assumeIsolated {
+    @MainActor func texts(in view: NSView) -> [String] {
+        ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
+    }
+
     // The layout on its own.
     let abcd = ["a", "b", "c", "d"]
     typealias Item = DropdownLayout.Item
@@ -214,6 +218,33 @@ MainActor.assumeIsolated {
     let doubled = zip(empty.items, empty.items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem }
     Test.check("hiding every module leaves a tidy dropdown", !doubled && empty.items.contains { $0.title == "Settings…" })
     controller.dropdown = arranged
+
+    // Choosing the update in the menu asks right away, however slow GitHub is.
+    _ = Test.wait(upTo: 60) { !controller.updater.isBusy }
+    controller.updater.get = { _ in
+        try await Task.sleep(for: .seconds(20))
+        throw AppUpdateError("too slow")
+    }
+    controller.updater.offer([UpdateItem(kind: .host(HostRelease(version: "1.0.9999", build: 9999)), title: "MacMod's",
+                                         fromVersion: "1.0.1", toVersion: "1.0.9999", fromBuild: nil)])
+    let updateMenu = NSMenu()
+    controller.fillMenu(updateMenu)
+    final class Seen: @unchecked Sendable { var question: String? }
+    let seen = Seen()
+    let look = Timer(timeInterval: 0.5, repeats: false) { _ in
+        MainActor.assumeIsolated {
+            guard let window = app.modalWindow else { return }
+            seen.question = window.contentView.map { texts(in: $0).joined(separator: " / ") }
+            app.abortModal()
+        }
+    }
+    RunLoop.main.add(look, forMode: .common)
+    if let index = updateMenu.items.firstIndex(where: { $0.title == "Update MacMod's and Restart…" }) {
+        updateMenu.performActionForItem(at: index)
+    }
+    pump(1)
+    Test.check("the update question appears right away", seen.question?.contains("Install this update?") == true,
+               seen.question ?? "none")
 
     // The open dropdown, with the pointer on the group.
     // The menu holds up everything else while it's open, so the timer ends the test.
