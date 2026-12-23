@@ -26,16 +26,20 @@ final class LockScreenVideo {
     private let root: URL
     private let domain: String
     private let restartsAgent: Bool
+    /// The catalog that comes with macOS, which it uses until it has downloaded a newer one.
+    private let builtInCatalog: URL
 
     /// The tests use another folder and settings domain, and leave macOS's wallpaper service alone.
-    init(root: URL? = nil, domain: String = "com.apple.wallpaper.aerial", restartsAgent: Bool = true) {
+    init(root: URL? = nil, builtInCatalog: URL? = nil, domain: String = "com.apple.wallpaper.aerial", restartsAgent: Bool = true) {
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("com.apple.wallpaper", isDirectory: true)
+        self.builtInCatalog = builtInCatalog ?? URL(fileURLWithPath:
+            "/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/Resources/entries.json")
         self.domain = domain
         self.restartsAgent = restartsAgent
     }
 
-    private var appleCatalog: URL { root.appendingPathComponent("aerials/manifest/entries.json") }
+    private var downloadedCatalog: URL { root.appendingPathComponent("aerials/manifest/entries.json") }
     /// Not "custom", which Loomwall uses.
     private var ourCatalog: URL { root.appendingPathComponent("aerials/macmods/entries.json") }
     private var video: URL { root.appendingPathComponent("aerials/videos/\(Self.assetID).mov") }
@@ -60,7 +64,7 @@ final class LockScreenVideo {
         try await WallpaperLibrary.makeThumbnail(of: new, isVideo: true, at: thumbnail)
         try? fm.removeItem(at: video)
         try fm.moveItem(at: new, to: video)
-        try writeCatalog(name: name)
+        try use(makeCatalog(name: name))
         restartAgent()
     }
 
@@ -77,8 +81,14 @@ final class LockScreenVideo {
 
     /// Takes over what Apple added to its catalog since. At every start.
     func refresh(name: String) {
-        guard isInstalled, let apple = modified(appleCatalog), let ours = modified(ourCatalog), apple > ours else { return }
-        do { try writeCatalog(name: name); restartAgent() } catch { NSLog("MacMod's: lock screen catalog: \(error)") }
+        guard isInstalled else { return }
+        do {
+            let new = try makeCatalog(name: name)
+            if new != (try? Data(contentsOf: ourCatalog)) {
+                try use(new)
+                restartAgent()
+            }
+        } catch { NSLog("MacMod's: lock screen catalog: \(error)") }
     }
 
     static func openSystemSettings() {
@@ -87,18 +97,14 @@ final class LockScreenVideo {
 
     // MARK: The catalog
 
-    private func modified(_ url: URL) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-    }
-
     private func readAppleCatalog() throws -> [String: Any] {
-        guard let data = try? Data(contentsOf: appleCatalog) else { throw WallpaperError.noCatalog }
+        guard let data = (try? Data(contentsOf: downloadedCatalog)) ?? (try? Data(contentsOf: builtInCatalog)) else { throw WallpaperError.noCatalog }
         guard let catalog = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               catalog["assets"] is [[String: Any]], catalog["categories"] is [[String: Any]] else { throw WallpaperError.unknownCatalog }
         return catalog
     }
 
-    private func writeCatalog(name: String) throws {
+    private func makeCatalog(name: String) throws -> Data {
         var catalog = try readAppleCatalog()
         var category: [String: Any] = [
             "id": Self.categoryID,
@@ -128,8 +134,14 @@ final class LockScreenVideo {
         ]
         catalog["assets"] = (catalog["assets"] as? [[String: Any]] ?? []) + [asset]
         catalog["categories"] = (catalog["categories"] as? [[String: Any]] ?? []) + [category]
+        // Sorted, so the same catalog is the same data the next time.
+        return try JSONSerialization.data(withJSONObject: catalog, options: [.withoutEscapingSlashes, .sortedKeys])
+    }
+
+    /// Points macOS at the catalog.
+    private func use(_ catalog: Data) throws {
         try FileManager.default.createDirectory(at: ourCatalog.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONSerialization.data(withJSONObject: catalog, options: [.withoutEscapingSlashes]).write(to: ourCatalog, options: .atomic)
+        try catalog.write(to: ourCatalog, options: .atomic)
         set(Self.pathKey, ourCatalog.path as CFString)
         set(Self.forceKey, kCFBooleanTrue)
     }

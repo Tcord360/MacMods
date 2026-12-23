@@ -81,8 +81,11 @@ MainActor.assumeIsolated {
     let apple = system.appendingPathComponent("aerials/manifest/entries.json")
     try! fm.createDirectory(at: apple.deletingLastPathComponent(), withIntermediateDirectories: true)
     try! Data(#"{"version":1,"assets":[{"id":"apple-1"}],"categories":[{"id":"apple-c"}]}"#.utf8).write(to: apple)
+    // And one like the catalog that comes with macOS, for a Mac that hasn't downloaded any yet.
+    let builtIn = place.appendingPathComponent("built-in.json")
+    try! Data(#"{"version":1,"assets":[{"id":"built-in-1"}],"categories":[{"id":"built-in-c"}]}"#.utf8).write(to: builtIn)
     let domain = "com.tcord360.macmods.aerial-test"
-    let lockVideo = LockScreenVideo(root: system, domain: domain, restartsAgent: false)
+    let lockVideo = LockScreenVideo(root: system, builtInCatalog: builtIn, domain: domain, restartsAgent: false)
 
     let library = WallpaperLibrary(folder: place.appendingPathComponent("library"), suite: suite)
     let tool = LiveWallpapersTool(library: library, lockVideo: lockVideo)
@@ -244,6 +247,22 @@ MainActor.assumeIsolated {
         Test.check("macOS is pointed at it", lockVideo.setting("AerialManifestLocalPathOverride") as? String == ours.path)
         Test.check("Apple's catalog is as it was", (try? String(contentsOf: apple, encoding: .utf8))?.contains(LockScreenVideo.assetID) == false)
         Test.check("not chosen in System Settings yet", !lockVideo.isChosen)
+        /// The assets in our catalog after a start of MacMod's.
+        @MainActor func afterRefresh() -> [String] {
+            lockVideo.refresh(name: r.name)
+            let catalog = (try? JSONSerialization.jsonObject(with: Data(contentsOf: ours))) as? [String: Any]
+            return (catalog?["assets"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        }
+        let before = (try? fm.attributesOfItem(atPath: ours.path))?[.modificationDate] as? Date
+        _ = afterRefresh()
+        Test.check("an unchanged catalog is left alone", before == (try? fm.attributesOfItem(atPath: ours.path))?[.modificationDate] as? Date)
+        let download = try! Data(contentsOf: apple)
+        try! fm.removeItem(at: apple)
+        let withoutDownload = afterRefresh()
+        Test.check("without a download it's macOS's built-in catalog", withoutDownload == ["built-in-1", LockScreenVideo.assetID], "\(withoutDownload)")
+        try! download.write(to: apple)
+        let withDownload = afterRefresh()
+        Test.check("and a new download takes over", withDownload == ["apple-1", LockScreenVideo.assetID], "\(withDownload)")
     }
     Test.draw(tool.makeSettingsController(), "livewallpapers-settings")
     library.choices.lockScreen = nil
