@@ -51,7 +51,7 @@ struct ReleaseNotesLoader {
 
     func notes(for item: UpdateItem) async throws -> ReleaseNotes {
         let release = try await fetch(Release.self, "repos/\(item.repo)/releases/tags/\(item.releaseTag)")
-        guard let body = release.body, let match = body.firstMatch(of: /[Bb]uilt from ([0-9a-f]{7,40})/) else {
+        guard let body = release.body, let match = body.firstMatch(of: #/[Bb]uilt from ([0-9a-f]{7,40})/#) else {
             throw AppUpdateError("This release doesn't say what it was built from.")
         }
         let built = String(match.1)
@@ -101,7 +101,7 @@ struct ReleaseNotesLoader {
         var notes = ReleaseNotes()
         for message in messages {
             guard let entry = entry(from: message) else { continue }
-            if entry.title.contains(/^(Add|New)\b/) || entry.title.contains(": a MacMod's tool") {
+            if entry.title.contains(#/^(Add|New)\b/#) || entry.title.contains(": a MacMod's tool") {
                 if !notes.features.contains(where: { $0.title == entry.title }) { notes.features.append(entry) }
             } else if !notes.changes.contains(where: { $0.title == entry.title }) {
                 notes.changes.append(entry)
@@ -118,17 +118,17 @@ struct ReleaseNotesLoader {
             lines = Array(lines.dropFirst().drop { $0.isEmpty })
         }
         guard let first = lines.first, !first.isEmpty else { return nil }
-        let internalWork = /\[skip ci\]|^(TEMP|WIP|Probe|Merge|Revert "TEMP|Fix build|README|CI)\b|^[^:]*\b[Tt]ests?:|temporary|GitHub's .*Macs/
+        let internalWork = #/\[skip ci\]|^(TEMP|WIP|Probe|Merge|Revert "TEMP|Fix build|README|CI)\b|^[^:]*\b[Tt]ests?:|temporary|GitHub's .*Macs/#
         if first.contains(internalWork) { return nil }
-        let title = first.replacing(/ \(#\d+\)$/, with: "")
+        let title = first.replacing(#/ \(#\d+\)$/#, with: "")
 
-        let trailer = /^(Co-authored-by|Claude-Session|Signed-off-by):|^-{3,}$/.ignoresCase()
+        let trailer = #/^(Co-authored-by|Claude-Session|Signed-off-by):|^-{3,}$/#.ignoresCase()
         let paragraph = lines.dropFirst()
             .filter { !$0.contains(trailer) }
             .drop { $0.isEmpty }
             .prefix { !$0.isEmpty }
         // A squashed pull request lists its commits; its title says it better.
-        let isList = paragraph.first?.contains(/^[*-] /) == true
+        let isList = paragraph.first?.contains(#/^[*-] /#) == true
         let detail = paragraph.joined(separator: " ")
         return ReleaseNotes.Entry(title: title, detail: isList || detail.isEmpty ? nil : detail)
     }
