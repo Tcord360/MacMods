@@ -3,6 +3,7 @@
 // behind Control Center, looked up while running.
 
 import AppKit
+import AudioToolbox
 import CoreAudio
 
 /// Something from 0 to 1. Nil when this Mac doesn't have it or doesn't let it be set.

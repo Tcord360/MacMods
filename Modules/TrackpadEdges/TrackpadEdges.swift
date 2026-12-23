@@ -205,6 +205,7 @@ final class TrackpadEdges: ObservableObject {
     }
 
     private func letGo() {
+        let isOn = isOn
         live.withLock { live in
             for pad in live.recognizers.keys { _ = live.recognizers[pad]?.cancel() }
             if !isOn { live.recognizers = [:] }

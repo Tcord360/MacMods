@@ -195,7 +195,7 @@ struct TapAction: Codable, Equatable, Identifiable {
     /// What it's called on screen.
     var title: String {
         switch kind {
-        case .app, .file where !target.isEmpty: return FileManager.default.displayName(atPath: target)
+        case .app, .file: return target.isEmpty ? kind.label : FileManager.default.displayName(atPath: target)
         case .shortcut, .website: return target.isEmpty ? kind.label : target
         case .key: return key?.label ?? kind.label
         case .skipAhead: return "\(seconds) seconds ahead"
