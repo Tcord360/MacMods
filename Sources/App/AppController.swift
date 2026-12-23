@@ -304,7 +304,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         alert.informativeText = updater.summary + "\n\nMacMod's restarts afterwards. Your settings are kept."
         alert.addButton(withTitle: "Update and Restart")
         alert.addButton(withTitle: "Later")
-        if alert.runModal() == .alertFirstButtonReturn { Task { await updater.install() } }
+        alert.addButton(withTitle: "What's New…")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            Task { await updater.install() }
+        case .alertThirdButtonReturn:
+            // The updates are listed in Settings; open the first one's popup there.
+            openSettings(tool: nil)
+            DispatchQueue.main.async { self.updater.showing = self.updater.items.first?.id }
+        default:
+            break
+        }
     }
 
     /// Checks MacMod's and every tool, and reports the result in a small alert.

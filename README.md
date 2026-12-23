@@ -47,6 +47,8 @@ The lock screen works differently, because apps can't draw there. On macOS 27, M
 
 **Check for Updates** (in the menu bar icon, or Settings › General) checks MacMod's and every tool separately and installs only what changed, then restarts. Your settings stay where they are, and a backup goes to `~/Library/Application Support/MacMod's/Backups` first.
 
+Click an update in Settings › General to see what's new in it. The popup lists the commits on `main` between your build and the new one, so a commit's (or squashed pull request's) title is what people read there. Titles that start with "Add" or "New" are listed as new features, and build, test and temporary commits are left out (`Sources/App/ReleaseNotes.swift`).
+
 Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's repository, or from the `Modules` folder here:
 
 | Tool | Published by | Release |

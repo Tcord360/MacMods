@@ -29,11 +29,36 @@ struct UpdateItem: Identifiable, Equatable {
     let title: String
     let fromVersion: String?
     let toVersion: String
+    /// The installed build; nil when it isn't installed or was built by hand.
+    let fromBuild: Int?
     var id: String {
         switch kind {
         case .host: return "host"
         case .module(let m): return m.id
         }
+    }
+
+    var summary: String {
+        if let fromVersion { return "\(title) \(fromVersion) → \(toVersion)" }
+        return "\(title) \(toVersion) (new)"
+    }
+
+    // Where the update was published, for its release notes.
+    var toBuild: Int {
+        switch kind {
+        case .host(let h): return h.build
+        case .module(let m): return m.build
+        }
+    }
+    private var source: ModuleSource? {
+        if case .module(let m) = kind { return ModuleSource.source(m.id) } else { return nil }
+    }
+    var repo: String { source?.repo ?? AppUpdater.hostRepo }
+    var releaseTag: String { source?.release ?? "latest" }
+    /// The folder in Modules, for a tool that lives in MacMod's own repository.
+    var folder: String? {
+        guard case .module(let m) = kind, repo == AppUpdater.hostRepo else { return nil }
+        return m.file.replacingOccurrences(of: ".macmod.zip", with: "")
     }
 }
 
@@ -53,7 +78,15 @@ final class AppUpdater: ObservableObject {
     /// Tools whose plug-in couldn't be checked (offline, or not published yet).
     @Published private(set) var checkProblems: [String] = []
 
-    private let hostBase = "https://github.com/Tcord360/MacMods/releases/download/latest/"
+    /// The update whose "what's new" popup is open in Settings › General.
+    @Published var showing: UpdateItem.ID?
+
+    nonisolated static let hostRepo = "Tcord360/MacMods"
+    private let hostBase = "https://github.com/\(hostRepo)/releases/download/latest/"
+
+    var notesLoader = ReleaseNotesLoader()
+    /// Kept while the app runs, so opening a popup again doesn't ask GitHub again.
+    private var loadedNotes: [String: ReleaseNotes] = [:]
 
     let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
     let currentBuild = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
@@ -69,10 +102,21 @@ final class AppUpdater: ObservableObject {
     }
 
     var summary: String {
-        items.map { item in
-            if let from = item.fromVersion { return "\(item.title) \(from) → \(item.toVersion)" }
-            return "\(item.title) \(item.toVersion) (new)"
-        }.joined(separator: "\n")
+        items.map(\.summary).joined(separator: "\n")
+    }
+
+    func releaseNotes(for item: UpdateItem) async throws -> ReleaseNotes {
+        let key = "\(item.id) \(item.toBuild)"
+        if let notes = loadedNotes[key] { return notes }
+        let notes = try await notesLoader.notes(for: item)
+        loadedNotes[key] = notes
+        return notes
+    }
+
+    /// Lists these updates, ready to install.
+    func offer(_ found: [UpdateItem]) {
+        items = found
+        state = .available
     }
 
     private func request(_ url: String) -> URLRequest {
@@ -102,7 +146,8 @@ final class AppUpdater: ObservableObject {
         do {
             let host = try await fetch(HostRelease.self, hostBase + "version.json")
             if host.build > currentBuild {
-                found.append(UpdateItem(kind: .host(host), title: "MacMod's", fromVersion: currentVersion, toVersion: host.version))
+                found.append(UpdateItem(kind: .host(host), title: "MacMod's", fromVersion: currentVersion, toVersion: host.version,
+                                        fromBuild: currentBuild > 0 ? currentBuild : nil))
             }
         } catch {
             hostFailed = error.localizedDescription
@@ -118,7 +163,8 @@ final class AppUpdater: ObservableObject {
                 let installed = installedModule(source.toolID)
                 if module.build > (installed?.build ?? 0) {
                     found.append(UpdateItem(kind: .module(module), title: source.name,
-                                            fromVersion: installed?.version, toVersion: module.version))
+                                            fromVersion: installed?.version, toVersion: module.version,
+                                            fromBuild: installed.flatMap { $0.build > 0 ? $0.build : nil }))
                 }
             } catch {
                 problems.append("\(source.name): \(error.localizedDescription)")
@@ -128,7 +174,7 @@ final class AppUpdater: ObservableObject {
         items = found
         checkProblems = problems
         if !found.isEmpty {
-            state = .available
+            offer(found)
         } else if let hostFailed, problems.count == ModuleSource.all.count {
             state = .failed("Couldn't check for updates: \(hostFailed)")
         } else {
