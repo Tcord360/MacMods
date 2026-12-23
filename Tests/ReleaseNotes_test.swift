@@ -52,7 +52,7 @@ MainActor.assumeIsolated {
         if path.contains("path=Modules/FinderCut") { return json([history[0], history[5]]) }
         return json(history)
     }
-    func load(_ item: UpdateItem) -> ReleaseNotes? {
+    @MainActor func load(_ item: UpdateItem) -> ReleaseNotes? {
         var result: ReleaseNotes?
         var done = false
         Task { @MainActor in
