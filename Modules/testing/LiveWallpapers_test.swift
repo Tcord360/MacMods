@@ -113,6 +113,10 @@ MainActor.assumeIsolated {
     _ = Test.script("tell application \"System Events\" to set visible of every process whose visible is true and name is not \"Finder\" to false")
     _ = Test.script("tell application \"Finder\" to close every window")
     Test.check("the first one went on the desktop", library.choices.everywhere == r.id)
+    print("Occlusion: \(tool.engine.windows.values.map { $0.occlusionState.contains(.visible) })")
+    for info in CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [] {
+        print("  window \(info[kCGWindowLayer as String] ?? "?"): \(info[kCGWindowOwnerName as String] ?? "?") / \(info[kCGWindowName as String] ?? "") \(info[kCGWindowBounds as String] ?? "") alpha \(info[kCGWindowAlpha as String] ?? "")")
+    }
     Test.check("it plays", Test.wait(upTo: 8) { tool.engine.isPlaying(r.id) }, "\(tool.engine.paused.map(\.label) ?? "not paused")")
     Test.wait(1.5)
     Test.check("and you see it", seen() == "red", seen())
@@ -154,24 +158,35 @@ MainActor.assumeIsolated {
     Test.check("and goes on after", Test.wait(upTo: 2) { tool.engine.isPlaying(r.id) })
 
     // A second Space, made the way a person does.
-    if Spaces.all().count < 2 {
-        Test.run("/usr/bin/open", ["-a", "Mission Control"])
-        Test.wait(2)
-        /// The button that adds a desktop, somewhere in the Dock's Mission Control.
-        @MainActor func addButton(_ element: AXUIElement, _ depth: Int = 0) -> AXUIElement? {
-            let role: String = AX.value(element, kAXRoleAttribute) ?? "?"
+    /// A button in Mission Control, which the Dock shows.
+    @MainActor func missionControl(_ wanted: (String) -> Bool) -> AXUIElement? {
+        @MainActor func find(_ element: AXUIElement, _ depth: Int) -> AXUIElement? {
+            let role: String = AX.value(element, kAXRoleAttribute) ?? ""
             let id: String = AX.value(element, kAXIdentifierAttribute) ?? ""
-            let about: String = AX.value(element, kAXDescriptionAttribute) ?? ""
-            if id.hasPrefix("mc") || about.lowercased().contains("desktop") { print("  \(role) \(id) \(about)") }
-            if role == kAXButtonRole, id.hasSuffix("spaces.add") || about.lowercased().contains("add desktop") { return element }
+            let title: String = AX.value(element, kAXTitleAttribute) ?? AX.value(element, kAXDescriptionAttribute) ?? ""
+            if role == kAXButtonRole, wanted(id) || wanted(title) { return element }
             guard depth < 8 else { return nil }
             for child in AX.value(element, kAXChildrenAttribute) as [AXUIElement]? ?? [] {
-                if let found = addButton(child, depth + 1) { return found }
+                if let found = find(child, depth + 1) { return found }
             }
             return nil
         }
-        let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")[0]
-        if let button = addButton(AX.app(dock.processIdentifier)) {
+        return find(AX.app(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")[0].processIdentifier), 0)
+    }
+    @MainActor func go(to number: Int) {
+        Test.run("/usr/bin/open", ["-a", "Mission Control"])
+        Test.wait(2)
+        if let button = missionControl({ $0.hasSuffix("Desktop \(number)") }) {
+            AXUIElementPerformAction(button, kAXPressAction as CFString)
+        } else {
+            print("no Desktop \(number) in Mission Control")
+            Test.press(53)
+        }
+    }
+    if Spaces.all().count < 2 {
+        Test.run("/usr/bin/open", ["-a", "Mission Control"])
+        Test.wait(2)
+        if let button = missionControl({ $0 == "mc.spaces.add" }) {
             print("Mission Control: added a desktop, \(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success)")
         }
         Test.wait(1.5)
@@ -187,17 +202,17 @@ MainActor.assumeIsolated {
             Test.check("on its own Space only", Spaces.spaces(of: window) == [place.space ?? 0], "\(Spaces.spaces(of: window)) \(place)")
         }
         Test.check("this Space stays red", seen() == "red", seen())
-        Test.press(124, .maskControl)   // ⌃→
+        go(to: other.number)
         let went = Test.wait(upTo: 4) { Spaces.all().first(where: \.isCurrent)?.id != here.id }
         if went {
             Test.wait(1.5)
             Test.check("the other Space is green", seen() == "green", seen())
             Test.check("only what you see plays", tool.engine.isPlaying(g.id) && !tool.engine.isPlaying(r.id))
             Test.screenshot("livewallpapers-second-space")
-            Test.press(123, .maskControl)
+            go(to: here.number)
             Test.wait(2)
         } else {
-            print("skip: ⌃→ doesn't switch Spaces here")
+            Test.check("Mission Control goes to the other Space", false)
         }
         library.choices.spaces = [:]
         Test.wait(0.5)
@@ -213,7 +228,15 @@ MainActor.assumeIsolated {
     }
     let video = system.appendingPathComponent("aerials/videos/\(LockScreenVideo.assetID).mov")
     let ours = system.appendingPathComponent("aerials/macmods/entries.json")
-    if let problem = tool.lockScreen.problem {
+    #if arch(x86_64)
+    // Intel encoders don't make these layers, and macOS 27, the first with this, doesn't run on Intel.
+    let canConvert = false
+    #else
+    let canConvert = true
+    #endif
+    if !canConvert {
+        print("skip: lock screen video, \(tool.lockScreen.problem ?? "converted")")
+    } else if let problem = tool.lockScreen.problem {
         Test.check("the lock screen video converts", false, problem)
     } else {
         let bytes = (try? Data(contentsOf: video)) ?? Data()
