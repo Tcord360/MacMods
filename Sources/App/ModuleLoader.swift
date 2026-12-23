@@ -34,6 +34,7 @@ enum ModuleLoader {
             for url in items where url.pathExtension == "macmod" {
                 guard let bundle = Bundle(url: url),
                       let id = bundle.object(forInfoDictionaryKey: MacModAPI.toolIDKey) as? String,
+                      ModuleSource.source(id) != nil, // Clipboard Sync, which became part of DroidDrop, may still be here
                       (bundle.object(forInfoDictionaryKey: MacModAPI.infoKey) as? Int) == MacModAPI.version
                 else { continue }
                 found[id, default: []].append(bundle)

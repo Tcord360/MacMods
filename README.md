@@ -11,11 +11,10 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Live Wallpapers** | Your own videos or pictures as wallpaper, with a different one per display, per desktop and, on macOS 27, on the lock screen. | new, [Modules/LiveWallpapers](Modules/LiveWallpapers) |
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
-| **DroidDrop** | Receives photos from the DroidDrop Android app over Wi-Fi and adds them to Photos. | [DroidDrop](https://github.com/Tcord360/DroidDrop) (Mac app) |
+| **DroidDrop** | Receives photos from the DroidDrop Android app over Wi-Fi and adds them to Photos, and shares your clipboard with the phone. | [DroidDrop](https://github.com/Tcord360/DroidDrop) (Mac app) |
 | **Wi-Fi Switcher** | Joins your home Wi-Fi whenever it's in range, and your phone's hotspot when there's no other Wi-Fi. | new, [MacWifi](https://github.com/Tcord360/MacWifi) |
 | **Keep Awake** | Keeps your Mac from going to sleep while it's on. | new, [MacAwake](https://github.com/Tcord360/MacAwake) |
 | **Audio Switcher** | Switches the Mac's sound output and input devices from the menu bar. | new, [MacAudio](https://github.com/Tcord360/MacAudio) |
-| **Clipboard Sync** | Copy on your Mac and paste on your Android phone, and the other way around. Uses the DroidDrop app on the phone. | new, [MacClip](https://github.com/Tcord360/MacClip) |
 
 ## Install
 
@@ -64,7 +63,6 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Wi-Fi Switcher | [MacWifi](https://github.com/Tcord360/MacWifi) | `macmod` |
 | Keep Awake | [MacAwake](https://github.com/Tcord360/MacAwake) | `macmod` |
 | Audio Switcher | [MacAudio](https://github.com/Tcord360/MacAudio) | `macmod` |
-| Clipboard Sync | [MacClip](https://github.com/Tcord360/MacClip) | `macmod` |
 
 So a push to macscr's `main` publishes a new Screenshots plug-in, and MacMod's update button installs just that, without a new MacMod's. MacMod's itself comes from this repository's `latest` release. Downloaded plug-ins live in `~/Library/Application Support/MacMod's/Modules`; the app also carries the newest ones from when it was built.
 

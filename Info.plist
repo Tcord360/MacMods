@@ -41,7 +41,7 @@
     <key>NSCalendarsUsageDescription</key>
     <string>DroidDrop merges your calendars with the ones on your Android phone, if you turn that on.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>DroidDrop receives photos from your Android phone over your local network, and Clipboard Sync shares your clipboard with it.</string>
+    <string>DroidDrop receives photos from your Android phone over your local network, and shares your clipboard with it.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_photosync._tcp</string>

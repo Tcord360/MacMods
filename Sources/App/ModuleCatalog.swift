@@ -45,8 +45,6 @@ struct ModuleSource {
                      repo: "Tcord360/MacAudio", oldAppID: "com.tcord360.macmods.audio", oldAppName: "Audio Switcher"),
         ModuleSource(toolID: "cloud", name: "Cloud Drives", symbol: "externaldrive.badge.icloud",
                      repo: "Tcord360/MacCloud", oldAppID: "com.tcord360.macmods.cloud", oldAppName: "Cloud Drives"),
-        ModuleSource(toolID: "clipboard", name: "Clipboard Sync", symbol: "doc.on.clipboard",
-                     repo: "Tcord360/MacClip", oldAppID: "com.tcord360.macmods.clipboard", oldAppName: "Clipboard Sync"),
     ]
 
     static func source(_ id: String) -> ModuleSource? { all.first { $0.toolID == id } }

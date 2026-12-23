@@ -47,7 +47,6 @@ Tcord360/MacWifi WifiSwitcher.macmod.zip
 Tcord360/MacAwake KeepAwake.macmod.zip
 Tcord360/MacAudio AudioSwitcher.macmod.zip
 Tcord360/MacCloud CloudDrives.macmod.zip
-Tcord360/MacClip ClipboardSync.macmod.zip
 LIST
 
 # The tools that live in this repository.
