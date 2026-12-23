@@ -294,7 +294,7 @@ MainActor.assumeIsolated {
 
     // MARK: The menu
 
-    func option(_ word: String) -> TapAction { TapAction(kind: .script, script: Script(name: word, code: "echo \(word) > '\(Test.out.path)/trackpad-menu.txt'")) }
+    @MainActor func option(_ word: String) -> TapAction { TapAction(kind: .script, script: Script(name: word, code: "echo \(word) > '\(Test.out.path)/trackpad-menu.txt'")) }
     @MainActor func chosen() -> String {
         Test.wait(1)
         defer { try? FileManager.default.removeItem(at: Test.out.appendingPathComponent("trackpad-menu.txt")) }
@@ -358,7 +358,7 @@ MainActor.assumeIsolated {
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
     for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {
-        let view = TrackpadSettingsView(edges: edges, selection: place).frame(height: 1500)
+        let view = TrackpadSettingsView(edges: edges, selection: place, height: 1500)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
     }
     Test.draw(NSHostingController(rootView: ScriptEditor(draft: Script(name: "Dark mode", language: .appleScript, code: "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"), isSlide: true) { _ in }), "trackpad-code")

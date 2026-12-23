@@ -39,25 +39,42 @@ final class TrackpadEdgesTool: NSObject, MacModPlugin {
 struct TrackpadSettingsView: View {
     @ObservedObject var edges: TrackpadEdges
     @State var selection = Place.edge(.top, 0)
+    var height = 740.0
 
     private var pad: CGSize { edges.padSize }
 
     var body: some View {
+        // The trackpad stays in sight while the settings of an area scroll.
+        VStack(spacing: 0) {
+            PadEditor(edges: edges, selection: $selection).padding(.top, 16)
+            form
+        }
+        .frame(width: 540, height: height)
+        .onAppear {
+            edges.showsTouches = true
+            // Otherwise the first number field takes the keyboard.
+            DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
+        }
+        .onDisappear { edges.showsTouches = false }
+    }
+
+    private var form: some View {
         Form {
-            Section {
-                AccessibilityNotice(reason: "Needed to press keys, and to keep clicks in an area from reaching the app")
+            if !EventTap.isAllowed {
+                Section {
+                    AccessibilityNotice(reason: "Needed to press keys, and to keep clicks in an area from reaching the app")
+                }
             }
 
+            AreaSettings(edges: edges, place: selection, area: area) { selection = $0 }
+
             Section {
-                PadEditor(edges: edges, selection: $selection)
+                sizes
             } header: {
-                Text("Your trackpad")
+                Text("Size")
             } footer: {
                 SectionNote("Click an area to choose what it does. Drag New area onto an edge to divide it, up to 8 areas at the top and bottom and 4 on the sides, and drag the lines between areas to resize them. They snap into place; hold ⌘ to place them exactly. Your fingers show up here as you touch the trackpad.")
             }
-
-            sizes
-            AreaSettings(edges: edges, place: selection, area: area) { selection = $0 }
 
             Section("Feel") {
                 Toggle("Clicks in the trackpad", isOn: $edges.settings.haptics.isOn)
@@ -88,9 +105,6 @@ struct TrackpadSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 700)
-        .onAppear { edges.showsTouches = true }
-        .onDisappear { edges.showsTouches = false }
     }
 
     private var area: Binding<EdgeArea> {
@@ -100,7 +114,7 @@ struct TrackpadSettingsView: View {
     // MARK: Sizes
 
     @ViewBuilder private var sizes: some View {
-        Section("Size") {
+        Group {
             if case .edge(let edge, let index) = selection {
                 SizeRow(title: edges.settings.sameDepth ? "How far in from the edges" : "How far in from the \(edge.rawValue)", range: EdgeSettings.depths,
                         millimeters: Binding { edges.settings[edge].depth } set: { edges.settings.setDepth($0, for: edge) })

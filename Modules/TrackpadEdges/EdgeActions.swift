@@ -51,7 +51,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
     /// What happens when you slide in the direction that's chosen in Settings.
     var upLabel: String {
         switch self {
-        case .menu: return "To the right"
+        case .menu: return "Next option"
         case .volume: return "Louder"
         case .brightness, .keyboardLight: return "Brighter"
         case .playBar: return "Ahead"
@@ -195,6 +195,7 @@ struct TapAction: Codable, Equatable, Identifiable {
     /// What it's called on screen.
     var title: String {
         switch kind {
+        case .app where !target.isEmpty: return URL(fileURLWithPath: target).deletingPathExtension().lastPathComponent
         case .app, .file: return target.isEmpty ? kind.label : FileManager.default.displayName(atPath: target)
         case .shortcut, .website: return target.isEmpty ? kind.label : target
         case .key: return key?.label ?? kind.label

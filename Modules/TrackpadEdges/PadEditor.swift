@@ -30,10 +30,13 @@ struct PadEditor: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(.quaternary.opacity(0.5))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator))
-                ForEach(Corner.allCases) { zone(.corner($0)) }
-                ForEach(Edge.allCases) { edge in
-                    ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
+                ZStack(alignment: .topLeading) {
+                    ForEach(Corner.allCases) { zone(.corner($0)) }
+                    ForEach(Edge.allCases) { edge in
+                        ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 ForEach(Edge.allCases) { edge in
                     ForEach(edges.settings[edge].cuts.indices, id: \.self) { handle(edge, $0) }
                 }
@@ -113,8 +116,9 @@ struct PadEditor: View {
         return place(
             Color.clear.contentShape(Rectangle())
                 .overlay {
-                    Capsule().fill(.primary.opacity(0.75))
-                        .frame(width: edge.isHorizontal ? 3 : rect.width * 0.5, height: edge.isHorizontal ? rect.height * 0.5 : 3)
+                    Capsule().fill(.white)
+                        .shadow(color: .black.opacity(0.5), radius: 1.5)
+                        .frame(width: edge.isHorizontal ? 5 : rect.width * 0.7, height: edge.isHorizontal ? rect.height * 0.7 : 5)
                 }
                 .onHover { inside in
                     if inside { (edge.isHorizontal ? NSCursor.resizeLeftRight : .resizeUpDown).push() } else { NSCursor.pop() }

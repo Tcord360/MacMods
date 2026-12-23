@@ -167,7 +167,7 @@ private struct TapSettings: View {
         switch tap.kind {
         case .app, .file:
             LabeledContent(tap.kind == .app ? "App" : "File or folder") {
-                if !tap.target.isEmpty { Text(FileManager.default.displayName(atPath: tap.target)) }
+                if !tap.target.isEmpty { Text(tap.title) }
                 Button("Choose…", action: choose)
             }
         case .shortcut: ShortcutPicker(name: $tap.target)
