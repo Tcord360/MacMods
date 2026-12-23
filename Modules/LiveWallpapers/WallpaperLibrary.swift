@@ -192,7 +192,7 @@ enum WallpaperError: LocalizedError {
         case .read(let why): return "reading the video failed (\(why))."
         case .write(let why): return "converting the video failed (\(why))."
         case .needsNewerMac: return "A video on the lock screen needs macOS 27 or later."
-        case .noCatalog: return "macOS hasn't loaded its own moving wallpapers yet. Open System Settings › Wallpaper once, then choose the video here again."
+        case .noCatalog: return "MacMod's can't find macOS's own moving wallpapers, so your video can't join them. Nothing was changed."
         case .unknownCatalog: return "This version of macOS keeps its moving wallpapers in a way MacMod's doesn't know. Nothing was changed."
         }
     }
