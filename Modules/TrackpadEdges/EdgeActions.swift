@@ -101,6 +101,11 @@ struct SlideAction: Codable, Equatable {
 
     var menuItems: [TapAction] { options.filter { $0.kind != .none } }
 
+    mutating func move(_ id: UUID, to index: Int) {
+        guard let from = options.firstIndex(where: { $0.id == id }), options.indices.contains(index) else { return }
+        options.insert(options.remove(at: from), at: index)
+    }
+
     static let maxOptions = 8
     static let firstOptions = [TapAction(kind: .screenshot), TapAction(kind: .missionControl), TapAction(kind: .lockScreen)]
 }

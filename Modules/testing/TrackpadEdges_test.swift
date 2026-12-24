@@ -232,6 +232,12 @@ MainActor.assumeIsolated {
     player.tap(side)
     Test.check("a tap in it can do something else", player.take().fired == [.mute])
 
+    var menu = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    menu.move(menu.options[0].id, to: 2)
+    Test.check("an option can be moved", menu.options.map(\.kind) == [.missionControl, .lockScreen, .screenshot])
+    menu.move(menu.options[2].id, to: 3)
+    Test.check("and not past the end", menu.options.map(\.kind) == [.missionControl, .lockScreen, .screenshot])
+
     // MARK: Shapes
 
     /// A preset as a hand would draw it: about 30 mm, a bit uneven, turned and squashed.
