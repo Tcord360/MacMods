@@ -21,6 +21,7 @@ struct OptionSettings: View {
         if let selected {
             TapSettings(title: "Option \(selected + 1)", tap: option(slide.options[selected]))
         }
+        Toggle("Show the names in the popup", isOn: $slide.hasNames)
         Toggle("Cancel at the right end", isOn: $slide.hasCancel)
     }
 
@@ -28,10 +29,10 @@ struct OptionSettings: View {
 
     private var preview: some View {
         let items = slide.menuItems
-        let size = MenuPopup.size(items.count, hasCancel: slide.hasCancel)
+        let size = MenuPopup.size(items.count, hasCancel: slide.hasCancel, hasNames: slide.hasNames)
         // A long one scrolls, so it can still be read.
         let scale = max(0.72, min(1, Self.previewWidth / size.width))
-        let popup = MenuPopup(options: items, hasCancel: slide.hasCancel, chosen: selected.flatMap { at in items.firstIndex { $0.id == slide.options[at].id } }) {
+        let popup = MenuPopup(options: items, hasCancel: slide.hasCancel, hasNames: slide.hasNames, chosen: selected.flatMap { at in items.firstIndex { $0.id == slide.options[at].id } }) {
             selection = $0
         }
         .scaleEffect(scale)

@@ -165,6 +165,8 @@ struct EdgeSettings: Codable, Equatable {
     var shapes = ShapeSettings()
     /// Volume and brightness show macOS's own popup.
     var usesNativePopups = false
+    /// Any slide stops when the finger leaves its strip.
+    var stopsOutside = false
     /// In the editor: whether areas snap into place, and whether your finger is shown.
     var snapsToGrid = true
     var showsFinger = false
@@ -180,6 +182,7 @@ struct EdgeSettings: Codable, Equatable {
         haptics = try saved.decode(HapticSettings.self, forKey: .haptics)
         shapes = try saved.decodeIfPresent(ShapeSettings.self, forKey: .shapes) ?? ShapeSettings()
         usesNativePopups = try saved.decodeIfPresent(Bool.self, forKey: .usesNativePopups) ?? false
+        stopsOutside = try saved.decodeIfPresent(Bool.self, forKey: .stopsOutside) ?? false
         snapsToGrid = try saved.decodeIfPresent(Bool.self, forKey: .snapsToGrid) ?? true
         showsFinger = try saved.decodeIfPresent(Bool.self, forKey: .showsFinger) ?? false
     }
@@ -221,6 +224,9 @@ struct EdgeSettings: Codable, Equatable {
         let range = strip.range(index)
         return (range.upperBound - range.lowerBound) * span(edge, pad).length >= 2 * Self.minLength - 1e-6
     }
+
+    /// Whether a slide in any area does this.
+    func uses(_ kind: SlideKind) -> Bool { edges.values.contains { $0.areas.contains { $0.slide.kind == kind } } }
 
     mutating func setDepth(_ depth: Double, for edge: Edge) {
         for each in Edge.allCases where sameDepth || each == edge { self[each].depth = depth }

@@ -101,6 +101,7 @@ struct TrackpadSettingsView: View {
             }
 
             Section {
+                Toggle("Stop when your finger leaves the edge area", isOn: $edges.settings.stopsOutside)
                 Toggle("Show a popup at the bottom of the screen", isOn: $edges.settings.showsOnScreen)
                 Toggle("Use macOS's own popup for volume and brightness", isOn: $edges.settings.usesNativePopups)
                 Button("Go Back to the Standard Layout") {
@@ -110,7 +111,7 @@ struct TrackpadSettingsView: View {
             } header: {
                 Text("General")
             } footer: {
-                SectionNote("macOS decides where its own popup shows, and always goes in 16 steps. An area only reacts to one finger that starts in it. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
+                SectionNote("macOS decides where its own popup shows, and always goes in 16 steps. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. An option slider and pasting always cancel when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
             }
         }
         .formStyle(.grouped)

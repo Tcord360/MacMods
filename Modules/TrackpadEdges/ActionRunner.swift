@@ -8,6 +8,8 @@ final class ActionRunner {
 
     private let hud = EdgeHUD()
     private let menu = MenuPanel()
+    let clips = ClipHistory()
+    private let clipPanel = ClipPanel()
     private var showsOnScreen = true
     private var usesNativePopups = false
     /// How many quarter steps the media keys have gone, up minus down.
@@ -18,6 +20,7 @@ final class ActionRunner {
     private static let fullSlide = 80.0
     /// Millimeters from one option in a menu to the next.
     private static let optionLength = 9.0
+    private static let clipLength = 7.0
 
     // MARK: Slides
 
@@ -29,7 +32,8 @@ final class ActionRunner {
         case playBar(NowPlaying.State?)
         case scroll
         case steps(Double)
-        case menu(position: Double, hasStrayed: Bool)
+        /// The option slider, or what you copied.
+        case popup(position: Double, hasStrayed: Bool)
     }
 
     private var action = SlideAction()
@@ -40,6 +44,10 @@ final class ActionRunner {
     private var travelled = 0.0
     private var slideNumber = 0
     private var movedPlayBar = false
+    /// Steps up minus steps down.
+    private var taken = 0
+    private var scrolled: Previews.ScrollPosition?
+    private var desktops: (count: Int, current: Int)?
 
     func beginSlide(_ action: SlideAction, _ settings: EdgeSettings) {
         use(settings)
@@ -48,6 +56,7 @@ final class ActionRunner {
         rest = 0
         travelled = 0
         movedPlayBar = false
+        taken = 0
         slideNumber += 1
         switch action.kind {
         case .none: return
@@ -56,9 +65,18 @@ final class ActionRunner {
             guard !options.isEmpty else { return show(action.kind.symbol, "This menu has no options yet") }
             // In the middle, so there's room to slide both ways.
             let middle = Double((options.count - 1) / 2)
-            slide = .menu(position: middle, hasStrayed: false)
+            slide = .popup(position: middle, hasStrayed: false)
             hud.hide()
-            menu.show(options, hasCancel: action.hasCancel, chosen: Int(middle))
+            menu.show(options, action, chosen: Int(middle))
+            click(sliding: true)
+        case .clipboard:
+            clips.look()
+            guard !clips.clips.isEmpty else {
+                return show(action.kind.symbol, clips.isDenied ? "Let MacMod's read the clipboard in System Settings, under Privacy & Security" : "You haven't copied anything yet")
+            }
+            slide = .popup(position: 0, hasStrayed: false)
+            hud.hide()
+            clipPanel.show(clips.clips, chosen: 0)
             click(sliding: true)
         case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
         case .brightness: beginLevel(DisplayLevel(), .brightnessUp, .brightnessDown)
@@ -78,8 +96,15 @@ final class ActionRunner {
                     self.movePlayBar(self.rest)
                 }
             }
-        case .scroll, .scrollSideways: slide = .scroll
-        case .tabs, .desktops, .zoom, .undo, .arrows, .keys, .script: slide = .steps(action.kind.step ?? 12)
+        case .scroll, .scrollSideways:
+            slide = .scroll
+            show(action.kind.symbol, action.kind.label)
+            scrolled = showsOnScreen ? Previews.ScrollPosition(at: CGEvent(source: nil)?.location ?? .zero, sideways: action.kind == .scrollSideways) : nil
+            showScrolled()
+        case .tabs, .desktops, .zoom, .undo, .arrows, .keys, .script:
+            slide = .steps(action.kind.step ?? 12)
+            desktops = action.kind == .desktops ? Previews.desktops() : nil
+            showSteps()
         }
     }
 
@@ -127,40 +152,61 @@ final class ActionRunner {
         case .scroll:
             scroll(distance)
             travel(millimeters)
-        case .menu(let position, let hasStrayed):
+            showScrolled()
+        case .popup(let position, let hasStrayed):
             guard !hasStrayed else { return }
-            let last = Double(action.menuItems.count - (action.hasCancel ? 0 : 1))
-            let new = min(last, max(0, position + distance / Self.optionLength))
-            slide = .menu(position: new, hasStrayed: false)
+            let isMenu = action.kind == .menu
+            let last = Double(isMenu ? action.menuItems.count - (action.hasCancel ? 0 : 1) : clips.clips.count - 1)
+            let new = min(last, max(0, position + distance / (isMenu ? Self.optionLength : Self.clipLength)))
+            slide = .popup(position: new, hasStrayed: false)
             if Int(new.rounded()) != Int(position.rounded()) {
-                menu.choose(Int(new.rounded()))
+                choose(Int(new.rounded()))
                 click(sliding: true)
             }
         case .steps(let length):
             var steps = 0
             step(distance, length) { steps += $0 ? 1 : -1 }
-            if steps != 0 { take(steps) }
+            if steps != 0 {
+                take(steps)
+                taken += steps
+                if let desktops { taken = min(desktops.count - 1 - desktops.current, max(-desktops.current, taken)) }
+                showSteps(up: steps > 0)
+            }
         }
     }
 
     /// Out of the area means cancel, but the finger can still come back.
     func stray(_ out: Bool) {
-        guard case .menu(let position, _) = slide else { return }
-        slide = .menu(position: position, hasStrayed: out)
-        menu.choose(out ? nil : Int(position.rounded()))
+        guard case .popup(let position, _) = slide else { return }
+        slide = .popup(position: position, hasStrayed: out)
+        choose(out ? nil : Int(position.rounded()))
         click(sliding: true)
+    }
+
+    private func choose(_ index: Int?) {
+        if action.kind == .menu { menu.choose(index) } else { clipPanel.choose(index) }
     }
 
     /// `finished`: the finger let go, and it wasn't cut short by something else.
     func endSlide(finished: Bool, _ settings: EdgeSettings) {
         defer {
             slide = nil
+            scrolled = nil
             pendingSteps = 0
         }
-        if case .menu(let position, let hasStrayed) = slide {
+        if case .popup(let position, let hasStrayed) = slide {
             menu.hide()
-            let options = action.menuItems, index = Int(position.rounded())
-            if finished, !hasStrayed, options.indices.contains(index) { perform(options[index], settings) }
+            clipPanel.hide()
+            let index = Int(position.rounded())
+            if finished, !hasStrayed {
+                if action.kind == .menu {
+                    let options = action.menuItems
+                    if options.indices.contains(index) { perform(options[index], settings) }
+                } else if clips.clips.indices.contains(index) {
+                    clips.restore(clips.clips[index])
+                    Keys.press(Keys.code(for: "v") ?? 9, .maskCommand)
+                }
+            }
         }
         // The song jumps once, when the finger lets go.
         if finished, case .playBar(let state?) = slide, movedPlayBar { NowPlaying.shared.seek(to: state.elapsed) }
@@ -250,6 +296,46 @@ final class ActionRunner {
         run(action.script, environment) { [weak self] in
             self?.isRunningScript = false
             self?.runSlideScript(0)
+        }
+    }
+
+    // MARK: Previews
+
+    /// Where you are now, or what the slide has done so far.
+    private func showSteps(up: Bool? = nil) {
+        guard showsOnScreen else { return }
+        let kind = action.kind, number = slideNumber
+        if kind == .desktops, let desktops {
+            let now = desktops.current + taken
+            return hud.show(kind.symbol, "Desktop \(now + 1) of \(desktops.count)", dots: (desktops.count, now))
+        }
+        if kind == .tabs {
+            if up == nil { show(kind.symbol, kind.label) }
+            // The app needs a moment to switch.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (up == nil ? 0 : 0.08)) {
+                MainActor.assumeIsolated {
+                    Previews.windowTitle { [weak self] title in
+                        guard let self, self.slideNumber == number, self.action.kind == .tabs else { return }
+                        self.show(kind.symbol, title ?? (up == nil ? kind.label : up == true ? kind.upLabel : kind.downLabel))
+                    }
+                }
+            }
+            return
+        }
+        guard taken != 0 else { return show(kind.symbol, kind.label) }
+        let key = taken > 0 ? action.upKey : action.downKey
+        let name = kind == .keys ? key?.label ?? kind.label
+            : kind == .script && !action.script.name.isEmpty ? "\(action.script.name): \(taken > 0 ? "up" : "down")"
+            : taken > 0 ? kind.upLabel : kind.downLabel
+        show(kind.symbol, abs(taken) == 1 ? name : "\(name) \(abs(taken))×")
+    }
+
+    /// How far down the page is, for apps that say so.
+    private func showScrolled() {
+        let kind = action.kind, number = slideNumber
+        scrolled?.read { [weak self] position in
+            guard let self, self.slideNumber == number, case .scroll = self.slide else { return }
+            self.show(kind.symbol, position.map { "\(kind.label): \(Int(($0 * 100).rounded()))%" } ?? kind.label, position)
         }
     }
 

@@ -10,17 +10,20 @@ final class EdgeHUD {
         @Published var title = ""
         @Published var value: Double?
         @Published var steps = 16
+        /// A row of places, like desktops, and which one you're at.
+        @Published var dots: (count: Int, chosen: Int)?
     }
 
     private let model = Model()
     private var panel: EdgePanel?
     private var hiding: DispatchWorkItem?
 
-    func show(_ symbol: String, _ title: String, _ value: Double?, steps: Int) {
+    func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16, dots: (count: Int, chosen: Int)? = nil) {
         model.symbol = symbol
         model.title = title
         model.value = value
         model.steps = steps
+        model.dots = dots
         let panel = panel ?? EdgePanel(HUDView(model: model))
         self.panel = panel
         panel.alphaValue = 1
@@ -51,6 +54,16 @@ private struct HUDView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.title).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(2)
                 if let value = model.value { StepBar(value: value, steps: model.steps) }
+                if let dots = model.dots {
+                    HStack(spacing: 5) {
+                        ForEach(0..<dots.count, id: \.self) { index in
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(.primary.opacity(index == dots.chosen ? 1 : 0.22))
+                                .frame(maxWidth: 26)
+                                .frame(height: 15)
+                        }
+                    }
+                }
             }
         }
         .frame(width: 270, alignment: .leading)

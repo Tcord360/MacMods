@@ -402,7 +402,7 @@ extension EdgeArea {
     var color: Color {
         if isOff { return .secondary }
         if slide.kind == .none { return .orange }
-        if slide.kind == .menu { return .teal }
+        if slide.kind.opensPopup { return .teal }
         return activeTaps.isEmpty ? .blue : .purple
     }
 }

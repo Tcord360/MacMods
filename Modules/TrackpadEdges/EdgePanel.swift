@@ -13,7 +13,8 @@ final class EdgePanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false   // it would show through the glass
         level = .popUpMenu
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        // Stationary windows stay in sight in Mission Control; transient ones are hidden there.
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         ignoresMouseEvents = true

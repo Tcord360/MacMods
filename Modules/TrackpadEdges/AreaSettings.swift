@@ -104,6 +104,9 @@ private struct SlideSettings: View {
             KeyRow(title: "Keys for down", key: $slide.downKey)
         }
         if slide.kind == .script { ScriptRow(script: $slide.script, isSlide: true) }
+        if slide.kind == .clipboard {
+            SectionNote("Slide, or hold your finger still or pressed down, to go through the last \(ClipHistory.max) things you copied. Let go to paste the one that's selected, or move your finger out of the edge to cancel. They're only kept in memory, and what password managers mark as private is skipped. macOS may ask once if MacMod's can read the clipboard.")
+        }
         if slide.kind == .menu {
             SectionNote("Slide, or hold your finger still or pressed down, and the popup opens at the bottom of the screen. Slide to an option and let go to use it. Moving your finger out of the edge cancels.")
         }

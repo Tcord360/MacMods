@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 
 enum SlideKind: String, Codable, CaseIterable, Identifiable {
-    case none, menu, volume, brightness, keyboardLight, playBar, scroll, scrollSideways, tabs, desktops, zoom, undo, arrows, keys, script
+    case none, menu, clipboard, volume, brightness, keyboardLight, playBar, scroll, scrollSideways, tabs, desktops, zoom, undo, arrows, keys, script
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .none: return "Nothing"
         case .menu: return "Option slider"
+        case .clipboard: return "Paste something you copied"
         case .volume: return "Volume"
         case .brightness: return "Display brightness"
         case .keyboardLight: return "Keyboard brightness"
@@ -32,6 +33,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .none: return "minus"
         case .menu: return "filemenu.and.selection"
+        case .clipboard: return "list.clipboard"
         case .volume: return "speaker.wave.2.fill"
         case .brightness: return "sun.max.fill"
         case .keyboardLight: return "light.max"
@@ -52,6 +54,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
     var upLabel: String {
         switch self {
         case .menu: return "Next option"
+        case .clipboard: return "Older"
         case .volume: return "Louder"
         case .brightness, .keyboardLight: return "Brighter"
         case .playBar: return "Ahead"
@@ -66,10 +69,26 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// What happens the other way, for the actions that go in steps.
+    var downLabel: String {
+        switch self {
+        case .tabs: return "Previous tab"
+        case .desktops: return "Previous desktop"
+        case .zoom: return "Zoom out"
+        case .undo: return "Undo"
+        case .arrows: return "Left arrow"
+        default: return "Down"
+        }
+    }
+
+    /// Whether it opens a popup to choose from. Holding still opens it too, and it does something
+    /// when the finger lets go.
+    var opensPopup: Bool { self == .menu || self == .clipboard }
+
     /// Millimeters for one step, for the actions that go in steps.
     var step: Double? {
         switch self {
-        case .none, .menu, .volume, .brightness, .keyboardLight, .playBar, .scroll, .scrollSideways: return nil
+        case .none, .menu, .clipboard, .volume, .brightness, .keyboardLight, .playBar, .scroll, .scrollSideways: return nil
         case .desktops: return 25
         case .arrows: return 8
         case .tabs, .zoom, .undo, .keys, .script: return 12
@@ -98,6 +117,8 @@ struct SlideAction: Codable, Equatable {
     /// What's in the menu, for `.menu`.
     var options: [TapAction] = []
     var hasCancel = true
+    /// Whether the popup has the names of the options below their icons.
+    var hasNames = false
 
     var menuItems: [TapAction] { options.filter { $0.kind != .none } }
 
@@ -108,6 +129,22 @@ struct SlideAction: Codable, Equatable {
 
     static let maxOptions = 8
     static let firstOptions = [TapAction(kind: .screenshot), TapAction(kind: .missionControl), TapAction(kind: .lockScreen)]
+}
+
+extension SlideAction {
+    /// Settings from an older version keep working.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try saved.decode(SlideKind.self, forKey: .kind)
+        reversed = try saved.decode(Bool.self, forKey: .reversed)
+        speed = try saved.decode(Double.self, forKey: .speed)
+        upKey = try saved.decodeIfPresent(KeyPress.self, forKey: .upKey)
+        downKey = try saved.decodeIfPresent(KeyPress.self, forKey: .downKey)
+        script = try saved.decode(Script.self, forKey: .script)
+        options = try saved.decode([TapAction].self, forKey: .options)
+        hasCancel = try saved.decode(Bool.self, forKey: .hasCancel)
+        hasNames = try saved.decodeIfPresent(Bool.self, forKey: .hasNames) ?? false
+    }
 }
 
 enum Trigger: String, Codable, CaseIterable, Identifiable {

@@ -20,6 +20,7 @@ final class TrackpadEdges: ObservableObject {
             let new = settings
             live.withLock { $0.settings = new }
             if settings.showsFinger != oldValue.showsFinger { updateShowsTouches() }
+            keepClips()
         }
     }
     @Published private(set) var pads: [Trackpads.Pad] = []
@@ -76,6 +77,7 @@ final class TrackpadEdges: ObservableObject {
     func start() {
         guard !isOn else { return }
         isOn = true
+        keepClips()
         trackpads.start { [weak self] pad, contacts in
             self?.touched(contacts, on: pad.id, size: pad.size, time: ProcessInfo.processInfo.systemUptime)
         }
@@ -95,6 +97,7 @@ final class TrackpadEdges: ObservableObject {
         tap = nil
         pads = []
         letGo()
+        keepClips()
         NowPlaying.shared.stop()
     }
 
@@ -103,6 +106,9 @@ final class TrackpadEdges: ObservableObject {
         return pads.isEmpty ? "No trackpad found" : "Active"
     }
 
+    /// The clipboard is only looked at while an area needs it.
+    private func keepClips() { actions.clips.isOn = isOn && settings.uses(.clipboard) }
+
     func tryHaptics() { actions.haptics?.click(settings.haptics.strength) }
     func perform(_ action: TapAction) { actions.perform(action, settings) }
 
@@ -110,8 +116,9 @@ final class TrackpadEdges: ObservableObject {
 
     /// Runs on any thread.
     nonisolated func touched(_ contacts: [Contact], on pad: UInt64, size: CGSize, time: TimeInterval) {
+        let isDragging = CGEventSource.buttonState(.combinedSessionState, button: .left)
         // A key that was really pressed; the keys this tool presses don't count.
-        let typing = !contacts.isEmpty && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 0.3
+        let isTyping = !contacts.isEmpty && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 0.3
         let pointer = CGEvent(source: nil)?.location ?? .zero
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let (outputs, shows, deadline, step, start) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?, Drawing.Step, CGPoint) in
@@ -120,11 +127,11 @@ final class TrackpadEdges: ObservableObject {
             live.wasTouched = !contacts.isEmpty
             var recognizer = live.recognizers[pad] ?? EdgeRecognizer()
             var drawing = live.drawings[pad] ?? Drawing()
-            let step = drawing.update(contacts, isHeld: live.settings.shapes.key.isHeld(in: flags), time: time)
+            let step = drawing.update(contacts, isHeld: !isDragging && live.settings.shapes.key.isHeld(in: flags), time: time)
             live.drawings[pad] = drawing
             // A finger that's drawing can cross the edges.
             if step == .going { _ = recognizer.cancel() }
-            let outputs = recognizer.update(contacts, pad: size, settings: live.settings, time: time, typing: typing)
+            let outputs = recognizer.update(contacts, pad: size, settings: live.settings, time: time, busy: isTyping || isDragging)
             live.recognizers[pad] = recognizer
             return (outputs, live.showsTouches, recognizer.deadline, step, live.pointer)
         }
@@ -221,6 +228,7 @@ final class TrackpadEdges: ObservableObject {
         case .slid(let distance): actions.slide(distance)
         case .strayed(let out): actions.stray(out)
         case .slideEnded: endSlide(finished: true)
+        case .slideStopped: endSlide(finished: false)
         case .fired(let action): if isOn { actions.perform(action, settings) }
         }
     }
