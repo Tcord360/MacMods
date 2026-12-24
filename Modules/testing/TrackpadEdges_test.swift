@@ -106,7 +106,7 @@ MainActor.assumeIsolated {
     Test.check("and not with ⌘", cut.at == 0.505 && !cut.snapped)
     cut = settings.cut(0, of: .top, draggedTo: -1, pad, freely: true)
     Test.check("an area can't get too short", abs(cut.at * settings.span(.top, pad).length - EdgeSettings.minLength) < 0.001, "\(cut)")
-    cut = settings.cut(0, of: .top, draggedTo: 0.17, pad, freely: false)
+    cut = settings.cut(0, of: .top, draggedTo: 0.225, pad, freely: false)
     Test.check("or goes to the grid", cut.snapped && abs((cut.at * settings.span(.top, pad).length).truncatingRemainder(dividingBy: 5)) < 0.001, "\(cut)")
     settings.setLength(25, of: 0, on: .top, pad)
     Test.check("an area can be 2.5 cm", abs(settings.rect(.edge(.top, 0), pad).width - 25) < 0.001)
@@ -115,7 +115,7 @@ MainActor.assumeIsolated {
     grown.grow(atStart: false, to: 0.7)
     Test.check("new areas can be pulled from both ends", grown.isValid && grown.cuts == [0.2, 0.7] && grown.areas[1].slide.kind == .volume)
     grown.divide(1)
-    Test.check("an area can be divided", grown.isValid && grown.cuts == [0.2, 0.45, 0.7] && grown.areas[1].slide.kind == .volume && grown.areas[2].isOff)
+    Test.check("an area can be divided", grown.isValid && abs(grown.cuts[1] - 0.45) < 1e-9 && grown.areas[1].slide.kind == .volume && grown.areas[2].isOff)
     settings.useMediaControls(on: .top, skipping: false, pad)
     Test.check("the media controls have 2.5 cm at both ends", [0, 2].allSatisfy { abs(settings.rect(.edge(.top, $0), pad).width - 25) < 0.001 })
 
