@@ -33,13 +33,13 @@ final class TrackpadEdgesTool: NSObject, MacModPlugin {
         NSHostingController(rootView: TrackpadSettingsView(edges: edges))
     }
 
-    func settingsWindowWillClose() { edges.showsTouches = false }
+    func settingsWindowWillClose() { edges.isEditing = false }
 }
 
 struct TrackpadSettingsView: View {
     @ObservedObject var edges: TrackpadEdges
     @State var selection = Place.edge(.top, 0)
-    var height = 740.0
+    var height = 720.0
 
     private var pad: CGSize { edges.padSize }
 
@@ -47,15 +47,16 @@ struct TrackpadSettingsView: View {
         // The trackpad stays in sight while the settings of an area scroll.
         VStack(spacing: 0) {
             PadEditor(edges: edges, selection: $selection).padding(.top, 16)
+            depth.frame(width: PadEditor.width, alignment: .leading).padding(.vertical, 6)
             form
         }
         .frame(width: 540, height: height)
         .onAppear {
-            edges.showsTouches = true
+            edges.isEditing = true
             // Otherwise the first number field takes the keyboard.
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
-        .onDisappear { edges.showsTouches = false }
+        .onDisappear { edges.isEditing = false }
     }
 
     private var form: some View {
@@ -68,13 +69,17 @@ struct TrackpadSettingsView: View {
 
             AreaSettings(edges: edges, place: selection, area: area) { selection = $0 }
 
-            Section {
-                sizes
-            } header: {
-                Text("Size")
-            } footer: {
-                SectionNote("Click an area to choose what it does. Drag New area onto an edge to divide it, up to 8 areas at the top and bottom and 4 on the sides, and drag the lines between areas to resize them. They snap into place; hold ⌘ to place them exactly. Your fingers show up here as you touch the trackpad.")
+            if case .edge(let edge, let index) = selection {
+                Section {
+                    sizes(edge, index)
+                } header: {
+                    Text("Size")
+                } footer: {
+                    SectionNote("An edge can have up to 8 areas at the top and bottom and 4 on the sides. With Snap to grid on, their lines go in steps of half a centimeter; hold ⌘ to place one exactly.")
+                }
             }
+
+            ShapeSection(edges: edges)
 
             Section("Feel") {
                 Toggle("Clicks in the trackpad", isOn: $edges.settings.haptics.isOn)
@@ -87,13 +92,18 @@ struct TrackpadSettingsView: View {
                     Toggle("When you tap", isOn: $edges.settings.haptics.onTaps)
                     Toggle("While you slide", isOn: $edges.settings.haptics.onSlides)
                     if edges.settings.haptics.onSlides {
-                        SizeRow(title: "Distance between clicks", range: 2...15, millimeters: $edges.settings.haptics.spacing)
+                        Picker("Steps in volume, brightness and the play bar", selection: $edges.settings.haptics.steps) {
+                            ForEach([8, 16, 32], id: \.self) { Text("\($0)").tag($0) }
+                        }
+                        SizeRow(title: "Distance between clicks when scrolling", range: 2...15, millimeters: $edges.settings.haptics.spacing)
                     }
                 }
             }
 
             Section {
-                Toggle("Show on the screen what's happening", isOn: $edges.settings.showsOnScreen)
+                Toggle("Stop when your finger leaves the edge area", isOn: $edges.settings.stopsOutside)
+                Toggle("Show a popup at the bottom of the screen", isOn: $edges.settings.showsOnScreen)
+                Toggle("Use macOS's own popup for volume and brightness", isOn: $edges.settings.usesNativePopups)
                 Button("Go Back to the Standard Layout") {
                     edges.settings = EdgeSettings()
                     selection = .edge(.top, 0)
@@ -101,7 +111,7 @@ struct TrackpadSettingsView: View {
             } header: {
                 Text("General")
             } footer: {
-                SectionNote("An area only reacts to one finger that starts in it. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
+                SectionNote("macOS decides where its own popup shows, and always goes in 16 steps. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. An option slider and pasting always cancel when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
             }
         }
         .formStyle(.grouped)
@@ -113,24 +123,26 @@ struct TrackpadSettingsView: View {
 
     // MARK: Sizes
 
-    @ViewBuilder private var sizes: some View {
-        Group {
-            if case .edge(let edge, let index) = selection {
-                SizeRow(title: edges.settings.sameDepth ? "How far in from the edges" : "How far in from the \(edge.rawValue)", range: EdgeSettings.depths,
-                        millimeters: Binding { edges.settings[edge].depth } set: { edges.settings.setDepth($0, for: edge) })
-                Toggle("The same for every edge", isOn: Binding { edges.settings.sameDepth } set: {
-                    edges.settings.sameDepth = $0
-                    if $0 { edges.settings.setDepth(edges.settings[edge].depth, for: edge) }
-                })
-                if edges.settings[edge].areas.count > 1 {
-                    let own = edges.settings[edge].range(index)
-                    SizeRow(title: "Length of this area", range: edges.settings.lengths(index, of: edge, pad),
-                            millimeters: Binding { (own.upperBound - own.lowerBound) * edges.settings.span(edge, pad).length }
-                                set: { edges.settings.setLength($0, of: index, on: edge, pad) })
-                }
-            } else {
-                SizeRow(title: "Size of the corners", range: EdgeSettings.cornerSizes, millimeters: $edges.settings.cornerSize)
-            }
+    /// Right below the trackpad, so you see the areas grow.
+    @ViewBuilder private var depth: some View {
+        if case .edge(let edge, _) = selection {
+            SizeRow(title: edges.settings.sameDepth ? "How far in from the edges" : "How far in from the \(edge.rawValue)", range: EdgeSettings.depths,
+                    millimeters: Binding { edges.settings[edge].depth } set: { edges.settings.setDepth($0, for: edge) })
+        } else {
+            SizeRow(title: "Size of the corners", range: EdgeSettings.cornerSizes, millimeters: $edges.settings.cornerSize)
+        }
+    }
+
+    @ViewBuilder private func sizes(_ edge: Edge, _ index: Int) -> some View {
+        Toggle("Every edge as far in as this one", isOn: Binding { edges.settings.sameDepth } set: {
+            edges.settings.sameDepth = $0
+            if $0 { edges.settings.setDepth(edges.settings[edge].depth, for: edge) }
+        })
+        if edges.settings[edge].areas.count > 1 {
+            let own = edges.settings[edge].range(index)
+            SizeRow(title: "Length of this area", range: edges.settings.lengths(index, of: edge, pad),
+                    millimeters: Binding { (own.upperBound - own.lowerBound) * edges.settings.span(edge, pad).length }
+                        set: { edges.settings.setLength($0, of: index, on: edge, pad) })
         }
     }
 }

@@ -93,6 +93,19 @@ struct EdgeStrip: Codable, Equatable {
                        : (index + 1, (old.upperBound - length)...old.upperBound)
     }
 
+    /// Splits an area in two; the new one is the second half.
+    mutating func divide(_ index: Int) {
+        let old = range(index)
+        cuts.insert((old.lowerBound + old.upperBound) / 2, at: index)
+        areas.insert(EdgeArea(), at: index + 1)
+    }
+
+    /// A new area at the very start or end of the edge.
+    mutating func grow(atStart: Bool, to cut: Double) {
+        cuts.insert(cut, at: atStart ? 0 : cuts.count)
+        areas.insert(EdgeArea(), at: atStart ? 0 : areas.count)
+    }
+
     mutating func insert(_ area: EdgeArea, _ spot: (index: Int, range: ClosedRange<Double>)) {
         // The boundary with the area it took its room from.
         let before = spot.index == 0 ? 0 : (cuts.indices.contains(spot.index - 1) ? cuts[spot.index - 1] : 1)
@@ -116,14 +129,30 @@ struct HapticSettings: Codable, Equatable {
     var strength = Strength.medium
     var onTaps = true
     var onSlides = true
-    /// Millimeters between the clicks while sliding, for sliders without steps of their own.
+    /// How many steps a level or the play bar has. The trackpad clicks at each one.
+    var steps = 16
+    /// Millimeters between the clicks while scrolling.
     var spacing = 5.0
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        isOn = try saved.decode(Bool.self, forKey: .isOn)
+        strength = try saved.decode(Strength.self, forKey: .strength)
+        onTaps = try saved.decode(Bool.self, forKey: .onTaps)
+        onSlides = try saved.decode(Bool.self, forKey: .onSlides)
+        steps = try saved.decodeIfPresent(Int.self, forKey: .steps) ?? 16
+        spacing = try saved.decode(Double.self, forKey: .spacing)
+    }
 }
 
 struct EdgeSettings: Codable, Equatable {
     static let defaultDepth = 8.0
     static let depths = 3.0...20.0
     static let cornerSizes = 6.0...22.0
+    /// In the editor, in millimeters.
+    static let grid = 5.0
     /// No area gets shorter than this.
     static let minLength = 6.0
 
@@ -133,6 +162,30 @@ struct EdgeSettings: Codable, Equatable {
     var sameDepth = true
     var showsOnScreen = true
     var haptics = HapticSettings()
+    var shapes = ShapeSettings()
+    /// Volume and brightness show macOS's own popup.
+    var usesNativePopups = false
+    /// Any slide stops when the finger leaves its strip.
+    var stopsOutside = false
+    /// In the editor: whether areas snap into place, and whether your finger is shown.
+    var snapsToGrid = true
+    var showsFinger = false
+
+    /// Settings from an older version keep working.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        edges = try saved.decode([Edge: EdgeStrip].self, forKey: .edges)
+        corners = try saved.decode([Corner: EdgeArea].self, forKey: .corners)
+        cornerSize = try saved.decode(Double.self, forKey: .cornerSize)
+        sameDepth = try saved.decode(Bool.self, forKey: .sameDepth)
+        showsOnScreen = try saved.decode(Bool.self, forKey: .showsOnScreen)
+        haptics = try saved.decode(HapticSettings.self, forKey: .haptics)
+        shapes = try saved.decodeIfPresent(ShapeSettings.self, forKey: .shapes) ?? ShapeSettings()
+        usesNativePopups = try saved.decodeIfPresent(Bool.self, forKey: .usesNativePopups) ?? false
+        stopsOutside = try saved.decodeIfPresent(Bool.self, forKey: .stopsOutside) ?? false
+        snapsToGrid = try saved.decodeIfPresent(Bool.self, forKey: .snapsToGrid) ?? true
+        showsFinger = try saved.decodeIfPresent(Bool.self, forKey: .showsFinger) ?? false
+    }
 
     init() {
         func strip(_ kind: SlideKind) -> EdgeStrip { EdgeStrip(areas: [EdgeArea(slide: SlideAction(kind: kind))]) }
@@ -164,6 +217,16 @@ struct EdgeSettings: Codable, Equatable {
             }
         }
     }
+
+    func canDivide(_ edge: Edge, _ index: Int, _ pad: CGSize) -> Bool {
+        let strip = self[edge]
+        guard strip.areas.count < edge.maxAreas, strip.areas.indices.contains(index) else { return false }
+        let range = strip.range(index)
+        return (range.upperBound - range.lowerBound) * span(edge, pad).length >= 2 * Self.minLength - 1e-6
+    }
+
+    /// Whether a slide in any area does this.
+    func uses(_ kind: SlideKind) -> Bool { edges.values.contains { $0.areas.contains { $0.slide.kind == kind } } }
 
     mutating func setDepth(_ depth: Double, for edge: Edge) {
         for each in Edge.allCases where sameDepth || each == edge { self[each].depth = depth }
@@ -273,7 +336,7 @@ struct EdgeSettings: Codable, Equatable {
     }
 
     /// Where a boundary ends up when it's dragged to `fraction`: at least the shortest length from
-    /// its neighbors and, unless `freely`, on a round spot when it's close to one.
+    /// its neighbors and, unless `freely`, on the grid or on a round spot that's close by.
     func cut(_ index: Int, of edge: Edge, draggedTo fraction: Double, _ pad: CGSize, freely: Bool) -> (at: Double, snapped: Bool) {
         let strip = self[edge]
         let length = span(edge, pad).length
@@ -289,8 +352,9 @@ struct EdgeSettings: Codable, Equatable {
         var spots = [(before + after) / 2] + self[edge.opposite].cuts
         for parts in 2...edge.maxAreas { spots += (1..<parts).map { Double($0) / Double(parts) } }
         let nearest = spots.filter { $0 >= low && $0 <= high }.min { abs($0 - free) < abs($1 - free) }
-        // Eighths, sevenths and so on lie close together, so it only snaps from nearby.
-        guard let nearest, abs(nearest - free) * length < 1.2 else { return (free, false) }
-        return (nearest, true)
+        // Eighths, sevenths and so on lie close together, so they only count from nearby.
+        if let nearest, abs(nearest - free) * length < 1.2 { return (nearest, true) }
+        let onGrid = (free * length / Self.grid).rounded() * Self.grid / length
+        return onGrid >= low && onGrid <= high ? (onGrid, true) : (free, false)
     }
 }

@@ -86,6 +86,7 @@ private struct SlideSettings: View {
             ForEach(SlideKind.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
         }
         .onChange(of: slide.kind) { if slide.kind == .menu, slide.options.isEmpty { slide.options = SlideAction.firstOptions } }
+        if slide.kind == .menu { OptionSettings(slide: $slide) }
         if slide.kind != .none {
             Picker(slide.kind.upLabel, selection: $slide.reversed) {
                 Text(edge.isHorizontal ? "Slide right" : "Slide up").tag(false)
@@ -103,29 +104,21 @@ private struct SlideSettings: View {
             KeyRow(title: "Keys for down", key: $slide.downKey)
         }
         if slide.kind == .script { ScriptRow(script: $slide.script, isSlide: true) }
-        if slide.kind == .menu { options }
-    }
-
-    @ViewBuilder private var options: some View {
-        ForEach($slide.options) { $option in
-            let index = slide.options.firstIndex { $0.id == option.id } ?? 0
-            TapSettings(title: "Option \(index + 1)", tap: $option, moveUp: index > 0 ? { slide.options.swapAt(index, index - 1) } : nil,
-                        remove: { slide.options.removeAll { $0.id == option.id } })
+        if slide.kind == .clipboard {
+            SectionNote("Slide, or hold your finger still or pressed down, to go through the last \(ClipHistory.max) things you copied. Let go to paste the one that's selected, or move your finger out of the edge to cancel. They're only kept in memory, and what password managers mark as private is skipped. macOS may ask once if MacMod's can read the clipboard.")
         }
-        Button("Add Option") { slide.options.append(TapAction(kind: .app)) }
-            .disabled(slide.options.count >= SlideAction.maxOptions)
-        Toggle("Cancel at the right end of the menu", isOn: $slide.hasCancel)
-        SectionNote("Slide, or hold your finger still or pressed down, and the menu opens at the bottom of the screen. Slide to an option and let go to use it. Moving your finger out of the edge cancels.")
+        if slide.kind == .menu {
+            SectionNote("Slide, or hold your finger still or pressed down, and the popup opens at the bottom of the screen. Slide to an option and let go to use it. Moving your finger out of the edge cancels.")
+        }
     }
 }
 
-private struct TapSettings: View {
-    /// Instead of the pattern, for an option in a menu.
+struct TapSettings: View {
+    /// Instead of the pattern, for an option of an option slider.
     var title: String?
     @Binding var tap: TapAction
     var isDouble = false
     var test: (() -> Void)?
-    var moveUp: (() -> Void)?
     var remove: (() -> Void)?
 
     private var isOwnPattern: Bool { title == nil && ![TapAction.once, TapAction.twice, TapAction.thrice].contains(tap.pattern) }
@@ -137,11 +130,6 @@ private struct TapSettings: View {
                 group("Open and run", TapKind.open)
                 group("Media", TapKind.media)
                 group("Mac", TapKind.system)
-            }
-            if let moveUp {
-                Button(action: moveUp) { Image(systemName: "arrow.up.circle.fill").foregroundStyle(.secondary) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Move \(title ?? "") up")
             }
             if let remove {
                 Button(action: remove) { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }

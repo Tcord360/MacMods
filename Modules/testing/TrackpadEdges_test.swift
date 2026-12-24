@@ -19,12 +19,14 @@ struct Player {
     var time = 100.0
     var out: [EdgeRecognizer.Output] = []
 
-    mutating func touch(_ points: [CGPoint], after: Double = 0.01, typing: Bool = false) {
+    mutating func touch(_ points: [CGPoint], after: Double = 0.01, busy: Bool = false) {
         time += after
-        out += recognizer.update(points.enumerated().map { Contact(id: Int32($0.offset), at: $0.element) }, pad: pad, settings: settings, time: time, typing: typing)
+        out += recognizer.update(points.enumerated().map { Contact(id: Int32($0.offset), at: $0.element) }, pad: pad, settings: settings, time: time, busy: busy)
     }
 
-    mutating func slide(_ from: CGPoint, _ to: CGPoint, steps: Int = 20) {
+    /// `pause`: how long the trackpad was empty before it.
+    mutating func slide(_ from: CGPoint, _ to: CGPoint, steps: Int = 20, pause: Double = 0.2) {
+        time += pause
         for step in 0...steps {
             let part = Double(step) / Double(steps)
             touch([CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)])
@@ -106,8 +108,16 @@ MainActor.assumeIsolated {
     Test.check("and not with ⌘", cut.at == 0.505 && !cut.snapped)
     cut = settings.cut(0, of: .top, draggedTo: -1, pad, freely: true)
     Test.check("an area can't get too short", abs(cut.at * settings.span(.top, pad).length - EdgeSettings.minLength) < 0.001, "\(cut)")
+    cut = settings.cut(0, of: .top, draggedTo: 0.225, pad, freely: false)
+    Test.check("or goes to the grid", cut.snapped && abs((cut.at * settings.span(.top, pad).length).truncatingRemainder(dividingBy: 5)) < 0.001, "\(cut)")
     settings.setLength(25, of: 0, on: .top, pad)
     Test.check("an area can be 2.5 cm", abs(settings.rect(.edge(.top, 0), pad).width - 25) < 0.001)
+    var grown = settings[.left]
+    grown.grow(atStart: true, to: 0.2)
+    grown.grow(atStart: false, to: 0.7)
+    Test.check("new areas can be pulled from both ends", grown.isValid && grown.cuts == [0.2, 0.7] && grown.areas[1].slide.kind == .volume)
+    grown.divide(1)
+    Test.check("an area can be divided", grown.isValid && abs(grown.cuts[1] - 0.45) < 1e-9 && grown.areas[1].slide.kind == .volume && grown.areas[2].isOff)
     settings.useMediaControls(on: .top, skipping: false, pad)
     Test.check("the media controls have 2.5 cm at both ends", [0, 2].allSatisfy { abs(settings.rect(.edge(.top, $0), pad).width - 25) < 0.001 })
 
@@ -131,16 +141,23 @@ MainActor.assumeIsolated {
     player.slide(CGPoint(x: 60, y: 2), CGPoint(x: 62, y: 50))
     player.slide(CGPoint(x: 60, y: 2), CGPoint(x: 75, y: 40))
     Test.check("pointing to and from an edge does nothing", player.take().isEmpty)
+    player.slide(CGPoint(x: 60, y: 40), CGPoint(x: 60, y: 6))
+    player.slide(CGPoint(x: 60, y: 5), CGPoint(x: 90, y: 5), pause: 0)
+    Test.check("a finger that moves in and is lost for a moment hasn't landed", player.take().isEmpty)
+    player.wait(0.2)
     for step in 0...20 { player.touch([CGPoint(x: 40 + Double(step), y: 3), CGPoint(x: 60 + Double(step), y: 10)]) }
     player.touch([])
+    player.wait(0.2)
     player.touch([CGPoint(x: 40, y: 77)])
     for step in 0...20 { player.touch([CGPoint(x: 40 + Double(step) / 2, y: 77), CGPoint(x: 60, y: 30 + Double(step))]) }
     player.touch([])
     Test.check("two fingers and a resting thumb do nothing", player.take().isEmpty)
-    player.touch([CGPoint(x: 40, y: 3)], typing: true)
+    player.touch([CGPoint(x: 40, y: 3)], busy: true)
     player.slide(CGPoint(x: 40, y: 3), CGPoint(x: 80, y: 3))
-    Test.check("a palm while typing does nothing", player.take().isEmpty)
+    Test.check("a palm while typing, or landing while dragging, does nothing", player.take().isEmpty)
+    player.wait(0.2)
     player.touch([CGPoint(x: 40, y: 3)])
+    Test.check("the pointer waits while it can still be a slide", player.recognizer.holdsPointer(player.time) && !player.recognizer.holdsPointer(player.time + 1.1))
     Test.check("a click in a slider still clicks", !player.recognizer.mouseDown(time: player.time).swallow)
     player.touch([])
 
@@ -196,6 +213,17 @@ MainActor.assumeIsolated {
     player.tap(CGPoint(x: 20, y: 3)); player.tap(CGPoint(x: 100, y: 3))
     Test.check("skip at the ends", player.take().fired == [.skipBack, .skipAhead])
 
+    player.settings.stopsOutside = true
+    player.wait(1)
+    player.touch([CGPoint(x: 3, y: 30)])
+    player.touch([CGPoint(x: 3, y: 40)])
+    player.touch([CGPoint(x: 30, y: 45)])
+    player.touch([CGPoint(x: 3, y: 60)])
+    player.touch([])
+    out = player.take()
+    Test.check("leaving the area can stop a slide", out.began == [.volume] && out.last == .slideStopped, "\(out.count)")
+    player.settings.stopsOutside = false
+
     // A menu on the right edge.
     player.wait(1)
     player.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
@@ -222,6 +250,50 @@ MainActor.assumeIsolated {
     player.settings[.edge(.right, 0)].taps[0].kind = .mute
     player.tap(side)
     Test.check("a tap in it can do something else", player.take().fired == [.mute])
+
+    var menu = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    menu.move(menu.options[0].id, to: 2)
+    Test.check("an option can be moved", menu.options.map(\.kind) == [.missionControl, .lockScreen, .screenshot])
+    menu.move(menu.options[2].id, to: 3)
+    Test.check("and not past the end", menu.options.map(\.kind) == [.missionControl, .lockScreen, .screenshot])
+
+    Test.check("a website is called by its name", ["https://www.example.com/", "example.com"].allSatisfy { TapAction(kind: .website, target: $0).title == "example.com" })
+
+    // MARK: Shapes
+
+    /// A preset as a hand would draw it: about 30 mm, a bit uneven, turned and squashed.
+    func drawing(_ preset: ShapePreset, turned: Double = 0.12, reversed: Bool = false) -> [CGPoint] {
+        let corners = preset.points
+        var line: [CGPoint] = []
+        for (from, to) in zip(corners, corners.dropFirst()) {
+            for step in 0..<12 { line.append(CGPoint(x: from.x + (to.x - from.x) * Double(step) / 12, y: from.y + (to.y - from.y) * Double(step) / 12)) }
+        }
+        line.append(corners.last!)
+        if reversed { line.reverse() }
+        return line.enumerated().map { index, point in
+            let x = point.x * 30 + sin(Double(index) * 0.9) * 0.8, y = point.y * 26 + cos(Double(index) * 0.7) * 0.8
+            return CGPoint(x: 40 + x * cos(turned) - y * sin(turned), y: 20 + x * sin(turned) + y * cos(turned))
+        }
+    }
+    let all = ShapePreset.allCases.map { DrawnShape(name: $0.label, preset: $0) }
+    for preset in ShapePreset.allCases {
+        let found = [false, true].map { ShapeMatcher.match(drawing(preset, reversed: $0), all)?.preset }
+        Test.check("\(preset.label) is recognized, both ways around", found == [preset, preset], "\(found)")
+    }
+    let circle = [DrawnShape(name: "Circle", preset: .circle)]
+    Test.check("a square isn't a circle", ShapeMatcher.match(drawing(.square), circle) == nil)
+    let half = Array(drawing(.circle).prefix(300))
+    Test.check("half a circle isn't one", ShapeMatcher.match(half, circle) == nil, "\(half.count) points")
+    Test.check("a straight line is nothing", ShapeMatcher.match((0...30).map { CGPoint(x: 30 + Double($0), y: 40) }, all) == nil)
+    let own = (0...40).map { CGPoint(x: Double($0), y: 12 * sin(Double($0) / 40 * 4 * .pi)) }
+    let shapes = all + [DrawnShape(name: "Wave", drawn: ShapeMatcher.normalized(own))]
+    Test.check("a shape of your own", ShapeMatcher.match(own.map { CGPoint(x: 20 + $0.x * 1.3, y: 30 + $0.y * 1.2) }, shapes)?.name == "Wave")
+
+    var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
+    for key in ["shapes", "usesNativePopups", "stopsOutside", "snapsToGrid", "showsFinger"] { old[key] = nil }
+    old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0]
+    let kept = try? JSONDecoder().decode(EdgeSettings.self, from: JSONSerialization.data(withJSONObject: old))
+    Test.check("a layout from the first version is kept", kept == settings)
 
     // What a touch looks like in memory.
     var record = [UInt8](repeating: 0, count: 192)
@@ -270,6 +342,9 @@ MainActor.assumeIsolated {
     Seen.keys = []
     slide(CGPoint(x: 40, y: 77), CGPoint(x: 70, y: 77))
     mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
+    finger(CGPoint(x: 71, y: 77))
+    let held = CGEvent(source: nil)!.location
+    Test.check("the pointer stays put while sliding", abs(held.x - still.x) < 2 && abs(held.y - still.y) < 2, "\(held)")
     Test.screenshot("trackpad-sliding")
     finger(nil)
     Test.wait(0.3)
@@ -318,6 +393,116 @@ MainActor.assumeIsolated {
     finger(nil)
     Test.check("moving out of the area cancels it", chosen() == "")
 
+    // MARK: What you copied
+
+    let board = NSPasteboard(name: NSPasteboard.Name("macmods.trackpad.test"))
+    let history = ClipHistory(board)
+    @MainActor func copy(_ text: String, _ type: String? = nil) {
+        board.clearContents()
+        board.setString(text, forType: .string)
+        if let type { board.setString("", forType: NSPasteboard.PasteboardType(type)) }
+        history.look()
+    }
+    for word in ["one", "two", "three", "one"] { copy(word) }
+    copy("secret", "org.nspasteboard.ConcealedType")
+    Test.check("what you copied is kept, the newest first, without passwords", history.clips.map(\.title) == ["one", "three", "two"], "\(history.clips.map(\.title))")
+    history.restore(history.clips[2])
+    Test.check("and can be put back", board.string(forType: .string) == "two" && history.clips.map(\.title) == ["two", "one", "three"])
+    for number in 1...20 { copy("\(number)") }
+    Test.check("only the last few are kept", history.clips.count == ClipHistory.max && history.clips[0].title == "20")
+    board.releaseGlobally()
+
+    let general = NSPasteboard.general
+    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .clipboard)
+    for word in ["first", "second", "third"] {
+        general.clearContents()
+        general.setString(word, forType: .string)
+        Test.wait(1)
+    }
+    Seen.keys = []
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 58, y: 77))
+    Test.screenshot("trackpad-clipboard")
+    finger(nil)
+    Test.wait(0.3)
+    Test.check("sliding pastes something from before", general.string(forType: .string) == "second" && Seen.keys.map(\.code) == [9], "\(general.string(forType: .string) ?? "nothing"), \(Seen.keys)")
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 58, y: 77))
+    finger(CGPoint(x: 58, y: 50))
+    finger(nil)
+    Test.wait(0.3)
+    Test.check("and leaving the area pastes nothing", Seen.keys.count == 1)
+
+    // MARK: Popups
+
+    print("Desktops: \(String(describing: Previews.desktops()))")
+    Test.check("the desktops can be counted", (Previews.desktops()?.count ?? 0) > 0)
+
+    let hud = EdgeHUD()
+    hud.show(SlideKind.volume.symbol, "Volume", 0.53, steps: 16)
+    Test.wait(0.4)
+    Test.screenshot("trackpad-popup")
+    hud.hide()
+    Test.wait(0.2)
+
+    /// How much of the bottom middle of the screen differs between two pictures.
+    @MainActor func difference(_ one: String, _ other: String) -> Double {
+        let pictures = [one, other].compactMap { try? Data(contentsOf: Test.out.appendingPathComponent("\($0).png")) }.compactMap(NSBitmapImageRep.init(data:))
+        guard pictures.count == 2 else { return -1 }
+        let scale = Double(pictures[0].pixelsWide) / NSScreen.main!.frame.width
+        let bottom = Double(pictures[0].pixelsHigh) - (NSScreen.main!.visibleFrame.minY + 60) * scale
+        var changed = 0, total = 0
+        for x in stride(from: -120.0, through: 120, by: 4) {
+            for y in stride(from: -20.0, through: 20, by: 4) {
+                let at = (x: pictures[0].pixelsWide / 2 + Int(x * scale), y: Int(bottom + y * scale))
+                guard let a = pictures[0].colorAt(x: at.x, y: at.y), let b = pictures[1].colorAt(x: at.x, y: at.y) else { continue }
+                total += 1
+                if abs(a.brightnessComponent - b.brightnessComponent) > 0.04 { changed += 1 }
+            }
+        }
+        return Double(changed) / Double(max(1, total))
+    }
+    @MainActor func showsPopup(_ name: String) -> Double {
+        Test.screenshot("\(name)-before")
+        hud.show(SlideKind.volume.symbol, "Volume", 0.53)
+        Test.wait(0.3)
+        Test.screenshot(name)
+        hud.hide()
+        Test.wait(0.2)
+        return difference("\(name)-before", name)
+    }
+    let normally = showsPopup("trackpad-popup-desktop")
+    Test.check("the popup is on the screen", normally > 0.05, "\(normally)")
+    edges.perform(TapAction(kind: .missionControl))
+    Test.wait(2.5)
+    let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+    print("Mission Control's windows: \(windows.filter { $0[kCGWindowOwnerName as String] as? String == "Dock" }.compactMap { $0[kCGWindowLayer as String] })")
+    let inMissionControl = showsPopup("trackpad-popup-missioncontrol")
+    Test.check("and in Mission Control", inMissionControl > 0.05, "\(inMissionControl)")
+    Test.press(53)
+    Test.wait(1.5)
+
+    // MARK: Drawing with a key held
+
+    edges.settings.shapes.shapes = [DrawnShape(name: "Circle", preset: .circle, action: option("circle"))]
+    @MainActor func draw(_ points: [CGPoint]) {
+        for point in points.enumerated().filter({ $0.offset % 12 == 0 }).map(\.element) { finger(point) }
+        finger(points.last)
+        finger(nil)
+    }
+    draw(drawing(.circle))
+    Test.check("without the key, a circle is just pointing", chosen() == "")
+    Test.key(58, .maskAlternate, down: true)
+    draw(drawing(.circle))
+    Test.key(58, down: false)
+    Test.check("with it, it does its action", chosen() == "circle")
+    edges.recordsShape = true
+    Test.key(58, .maskAlternate, down: true)
+    draw(drawing(.zigzag))
+    Test.key(58, down: false)
+    Test.wait(0.2)
+    Test.check("a new shape can be drawn", edges.drawn.count > 3)
+    Test.draw(NSHostingController(rootView: ShapeRecorder(edges: edges) { _ in }), "trackpad-draw")
+    edges.recordsShape = false
+
     // MARK: Code
 
     let file = Test.out.appendingPathComponent("trackpad-code.txt")
@@ -355,10 +540,12 @@ MainActor.assumeIsolated {
     edges.settings[.corner(.bottomRight)].taps = [TapAction(kind: .lockScreen), TapAction(pattern: "..", kind: .app, target: "/System/Applications/Calculator.app")]
     while let spot = edges.settings[.bottom].insertion(at: 0.1, max: 4, minLength: 0.06) { edges.settings[.bottom].insert(EdgeArea(taps: [TapAction(kind: .shortcut)]), spot) }
     edges.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    edges.settings.shapes.shapes = [DrawnShape(name: "Circle", preset: .circle, action: TapAction(kind: .playPause)), DrawnShape(name: "Zigzag", preset: .zigzag)]
+    edges.settings.showsFinger = true
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
     for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {
-        let view = TrackpadSettingsView(edges: edges, selection: place, height: 1500)
+        let view = TrackpadSettingsView(edges: edges, selection: place, height: 1700)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
     }
     Test.draw(NSHostingController(rootView: ScriptEditor(draft: Script(name: "Dark mode", language: .appleScript, code: "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"), isSlide: true) { _ in }), "trackpad-code")

@@ -19,23 +19,29 @@ final class TrackpadEdges: ObservableObject {
             settings.save()
             let new = settings
             live.withLock { $0.settings = new }
+            if settings.showsFinger != oldValue.showsFinger { updateShowsTouches() }
+            keepClips()
         }
     }
     @Published private(set) var pads: [Trackpads.Pad] = []
 
     let touches = LiveTouches()
-    /// Whether `touches` is kept up to date.
-    var showsTouches = false {
-        didSet {
-            let shows = showsTouches
-            live.withLock { $0.showsTouches = shows }
-            if !shows { touches.contacts = [] }
-        }
+    /// The last drawing, while the window for drawing a shape of your own is open.
+    @Published private(set) var drawn: [CGPoint] = []
+    var recordsShape = false { didSet { drawn = [] } }
+    /// Whether the Settings page is open. `touches` is kept up to date then, if your finger should be shown.
+    var isEditing = false { didSet { updateShowsTouches() } }
+
+    private func updateShowsTouches() {
+        let shows = isEditing && settings.showsFinger
+        live.withLock { $0.showsTouches = shows }
+        if !shows { touches.contacts = [] }
     }
 
     private struct Live {
         var settings: EdgeSettings
         var recognizers: [UInt64: EdgeRecognizer] = [:]
+        var drawings: [UInt64: Drawing] = [:]
         var showsTouches = false
         /// The pointer's place when the touch began, where it's kept while sliding.
         var pointer = CGPoint.zero
@@ -71,6 +77,7 @@ final class TrackpadEdges: ObservableObject {
     func start() {
         guard !isOn else { return }
         isOn = true
+        keepClips()
         trackpads.start { [weak self] pad, contacts in
             self?.touched(contacts, on: pad.id, size: pad.size, time: ProcessInfo.processInfo.systemUptime)
         }
@@ -90,6 +97,7 @@ final class TrackpadEdges: ObservableObject {
         tap = nil
         pads = []
         letGo()
+        keepClips()
         NowPlaying.shared.stop()
     }
 
@@ -98,6 +106,9 @@ final class TrackpadEdges: ObservableObject {
         return pads.isEmpty ? "No trackpad found" : "Active"
     }
 
+    /// The clipboard is only looked at while an area needs it.
+    private func keepClips() { actions.clips.isOn = isOn && settings.uses(.clipboard) }
+
     func tryHaptics() { actions.haptics?.click(settings.haptics.strength) }
     func perform(_ action: TapAction) { actions.perform(action, settings) }
 
@@ -105,21 +116,43 @@ final class TrackpadEdges: ObservableObject {
 
     /// Runs on any thread.
     nonisolated func touched(_ contacts: [Contact], on pad: UInt64, size: CGSize, time: TimeInterval) {
+        let isDragging = CGEventSource.buttonState(.combinedSessionState, button: .left)
         // A key that was really pressed; the keys this tool presses don't count.
-        let typing = !contacts.isEmpty && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 0.3
+        let isTyping = !contacts.isEmpty && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 0.3
         let pointer = CGEvent(source: nil)?.location ?? .zero
-        let (outputs, shows, deadline) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?) in
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let (outputs, shows, deadline, step, start) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?, Drawing.Step, CGPoint) in
             live.lastFrame = time
             if !live.wasTouched, !live.isHolding { live.pointer = pointer }
             live.wasTouched = !contacts.isEmpty
             var recognizer = live.recognizers[pad] ?? EdgeRecognizer()
-            let outputs = recognizer.update(contacts, pad: size, settings: live.settings, time: time, typing: typing)
+            var drawing = live.drawings[pad] ?? Drawing()
+            let step = drawing.update(contacts, isHeld: !isDragging && live.settings.shapes.key.isHeld(in: flags), time: time)
+            live.drawings[pad] = drawing
+            // A finger that's drawing can cross the edges.
+            if step == .going { _ = recognizer.cancel() }
+            let outputs = recognizer.update(contacts, pad: size, settings: live.settings, time: time, busy: isTyping || isDragging)
             live.recognizers[pad] = recognizer
-            return (outputs, live.showsTouches, recognizer.deadline)
+            return (outputs, live.showsTouches, recognizer.deadline, step, live.pointer)
         }
         if shows { DispatchQueue.main.async { MainActor.assumeIsolated { self.touches.contacts = contacts } } }
         deliver(outputs)
+        if case .finished(let points) = step {
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.drew(points, from: start) } }
+        }
         if let deadline { tick(at: deadline, pad) }
+    }
+
+    private func drew(_ points: [CGPoint], from start: CGPoint) {
+        guard isOn else { return }
+        if recordsShape {
+            drawn = points
+            return
+        }
+        let shapes = settings.shapes.shapes.filter { $0.action.kind != .none }
+        guard !shapes.isEmpty, let shape = ShapeMatcher.match(points, shapes) else { return }
+        CGWarpMouseCursorPosition(start)
+        actions.perform(shape.action, settings, for: shape.name)
     }
 
     /// Looks again when the pause after a tap is over.
@@ -139,6 +172,8 @@ final class TrackpadEdges: ObservableObject {
             case .leftMouseDown:
                 var swallow = false
                 var outputs: [EdgeRecognizer.Output] = []
+                // Clicking or dragging with the key held isn't drawing.
+                for pad in live.drawings.keys { live.drawings[pad]?.cancel() }
                 for pad in live.recognizers.keys {
                     guard let result = live.recognizers[pad]?.mouseDown(time: time) else { continue }
                     swallow = swallow || result.swallow
@@ -156,7 +191,9 @@ final class TrackpadEdges: ObservableObject {
                 defer { live.swallowsRelease = false }
                 return (live.swallowsRelease, outputs, waiting)
             case .leftMouseDragged: return (live.swallowsRelease, [], [:])
-            default: return (live.isHolding, [], [:])
+            default:
+                if live.isHolding { PointerHold.keep(at: live.pointer) }
+                return (live.isHolding, [], [:])
             }
         }
         deliver(outputs)
@@ -165,11 +202,8 @@ final class TrackpadEdges: ObservableObject {
     }
 
     nonisolated private func deliver(_ outputs: [EdgeRecognizer.Output]) {
+        holdPointer()
         guard !outputs.isEmpty else { return }
-        for output in outputs {
-            if case .slideBegan = output { hold(true) }
-            if output == .slideEnded { hold(false) }
-        }
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 for output in outputs { self.handle(output) }
@@ -194,6 +228,7 @@ final class TrackpadEdges: ObservableObject {
         case .slid(let distance): actions.slide(distance)
         case .strayed(let out): actions.stray(out)
         case .slideEnded: endSlide(finished: true)
+        case .slideStopped: endSlide(finished: false)
         case .fired(let action): if isOn { actions.perform(action, settings) }
         }
     }
@@ -210,18 +245,25 @@ final class TrackpadEdges: ObservableObject {
             for pad in live.recognizers.keys { _ = live.recognizers[pad]?.cancel() }
             if !isOn { live.recognizers = [:] }
         }
-        hold(false)
+        holdPointer()
         endSlide(finished: false)
     }
 
-    /// Keeps the pointer where it was when the finger landed, or lets it go.
-    nonisolated private func hold(_ on: Bool) {
-        let (changes, pointer) = live.withLock { live -> (Bool, CGPoint) in
-            defer { live.isHolding = on }
-            return (live.isHolding != on, live.pointer)
+    /// Keeps the pointer where it was when the finger landed, for as long as a recognizer wants that.
+    nonisolated private func holdPointer() {
+        // Under the lock, so that two threads can't undo each other's work.
+        let began = live.withLock { live -> Bool in
+            let time = ProcessInfo.processInfo.systemUptime
+            let holds = live.recognizers.values.contains { $0.holdsPointer(time) }
+            if holds {
+                if live.isHolding { PointerHold.keep(at: live.pointer) } else { PointerHold.begin(at: live.pointer) }
+            } else if live.isHolding {
+                PointerHold.end()
+            }
+            defer { live.isHolding = holds }
+            return holds && !live.isHolding
         }
-        guard changes else { return }
-        if on { CGWarpMouseCursorPosition(pointer) }
-        CGAssociateMouseAndMouseCursorPosition(on ? 0 : 1)
+        // A finger that rests instead of sliding gives the pointer back, also when nothing more comes in.
+        if began { DispatchQueue.main.asyncAfter(deadline: .now() + EdgeRecognizer.slideStartTime + 0.05) { self.holdPointer() } }
     }
 }
