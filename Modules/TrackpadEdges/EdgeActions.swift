@@ -11,7 +11,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .none: return "Nothing"
-        case .menu: return "Choose from a menu"
+        case .menu: return "Option slider"
         case .volume: return "Volume"
         case .brightness: return "Display brightness"
         case .keyboardLight: return "Keyboard brightness"

@@ -106,8 +106,16 @@ MainActor.assumeIsolated {
     Test.check("and not with ⌘", cut.at == 0.505 && !cut.snapped)
     cut = settings.cut(0, of: .top, draggedTo: -1, pad, freely: true)
     Test.check("an area can't get too short", abs(cut.at * settings.span(.top, pad).length - EdgeSettings.minLength) < 0.001, "\(cut)")
+    cut = settings.cut(0, of: .top, draggedTo: 0.17, pad, freely: false)
+    Test.check("or goes to the grid", cut.snapped && abs((cut.at * settings.span(.top, pad).length).truncatingRemainder(dividingBy: 5)) < 0.001, "\(cut)")
     settings.setLength(25, of: 0, on: .top, pad)
     Test.check("an area can be 2.5 cm", abs(settings.rect(.edge(.top, 0), pad).width - 25) < 0.001)
+    var grown = settings[.left]
+    grown.grow(atStart: true, to: 0.2)
+    grown.grow(atStart: false, to: 0.7)
+    Test.check("new areas can be pulled from both ends", grown.isValid && grown.cuts == [0.2, 0.7] && grown.areas[1].slide.kind == .volume)
+    grown.divide(1)
+    Test.check("an area can be divided", grown.isValid && grown.cuts == [0.2, 0.45, 0.7] && grown.areas[1].slide.kind == .volume && grown.areas[2].isOff)
     settings.useMediaControls(on: .top, skipping: false, pad)
     Test.check("the media controls have 2.5 cm at both ends", [0, 2].allSatisfy { abs(settings.rect(.edge(.top, $0), pad).width - 25) < 0.001 })
 
@@ -141,6 +149,7 @@ MainActor.assumeIsolated {
     player.slide(CGPoint(x: 40, y: 3), CGPoint(x: 80, y: 3))
     Test.check("a palm while typing does nothing", player.take().isEmpty)
     player.touch([CGPoint(x: 40, y: 3)])
+    Test.check("the pointer waits while it can still be a slide", player.recognizer.holdsPointer(player.time) && !player.recognizer.holdsPointer(player.time + 1.1))
     Test.check("a click in a slider still clicks", !player.recognizer.mouseDown(time: player.time).swallow)
     player.touch([])
 
@@ -254,9 +263,10 @@ MainActor.assumeIsolated {
     Test.check("a shape of your own", ShapeMatcher.match(own.map { CGPoint(x: 20 + $0.x * 1.3, y: 30 + $0.y * 1.2) }, shapes)?.name == "Wave")
 
     var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-    old["shapes"] = nil
+    for key in ["shapes", "usesNativePopups", "snapsToGrid", "showsFinger"] { old[key] = nil }
+    old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0]
     let kept = try? JSONDecoder().decode(EdgeSettings.self, from: JSONSerialization.data(withJSONObject: old))
-    Test.check("a layout from before the shapes is kept", kept == settings)
+    Test.check("a layout from the first version is kept", kept == settings)
 
     // What a touch looks like in memory.
     var record = [UInt8](repeating: 0, count: 192)
@@ -305,6 +315,9 @@ MainActor.assumeIsolated {
     Seen.keys = []
     slide(CGPoint(x: 40, y: 77), CGPoint(x: 70, y: 77))
     mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
+    finger(CGPoint(x: 71, y: 77))
+    let held = CGEvent(source: nil)!.location
+    Test.check("the pointer stays put while sliding", abs(held.x - still.x) < 2 && abs(held.y - still.y) < 2, "\(held)")
     Test.screenshot("trackpad-sliding")
     finger(nil)
     Test.wait(0.3)
@@ -352,6 +365,14 @@ MainActor.assumeIsolated {
     finger(CGPoint(x: 55, y: 50))
     finger(nil)
     Test.check("moving out of the area cancels it", chosen() == "")
+
+    // MARK: Popups
+
+    let hud = EdgeHUD()
+    hud.show(SlideKind.volume.symbol, "Volume", 0.53, steps: 16)
+    Test.wait(0.4)
+    Test.screenshot("trackpad-popup")
+    hud.hide()
 
     // MARK: Drawing with a key held
 
@@ -414,6 +435,7 @@ MainActor.assumeIsolated {
     while let spot = edges.settings[.bottom].insertion(at: 0.1, max: 4, minLength: 0.06) { edges.settings[.bottom].insert(EdgeArea(taps: [TapAction(kind: .shortcut)]), spot) }
     edges.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
     edges.settings.shapes.shapes = [DrawnShape(name: "Circle", preset: .circle, action: TapAction(kind: .playPause)), DrawnShape(name: "Zigzag", preset: .zigzag)]
+    edges.settings.showsFinger = true
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
     for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {

@@ -114,8 +114,8 @@ private struct SlideSettings: View {
         }
         Button("Add Option") { slide.options.append(TapAction(kind: .app)) }
             .disabled(slide.options.count >= SlideAction.maxOptions)
-        Toggle("Cancel at the right end of the menu", isOn: $slide.hasCancel)
-        SectionNote("Slide, or hold your finger still or pressed down, and the menu opens at the bottom of the screen. Slide to an option and let go to use it. Moving your finger out of the edge cancels.")
+        Toggle("Cancel at the right end", isOn: $slide.hasCancel)
+        SectionNote("Slide, or hold your finger still or pressed down, and a popup with these options opens at the bottom of the screen. Slide to an option and let go to use it. Moving your finger out of the edge cancels.")
     }
 }
 

@@ -1,5 +1,9 @@
 // The picture of the trackpad in Settings, at its real proportions. Click an area to choose what it
-// does, drag the boundaries between areas, and drag a new area onto an edge.
+// does. Everything in it can be dragged:
+//  - the lines between areas, to resize them;
+//  - the two ends of an edge, to pull out a new area;
+//  - the inner side of an edge or corner, to make it deeper;
+//  - the pieces below it, onto an edge.
 
 import AppKit
 import SwiftUI
@@ -8,74 +12,129 @@ struct PadEditor: View {
     @ObservedObject var edges: TrackpadEdges
     @Binding var selection: Place
 
+    /// The pieces that can be dragged onto an edge.
+    enum Piece: CaseIterable, Identifiable {
+        case slider, options, button
+
+        var id: Self { self }
+        var label: String {
+            switch self {
+            case .slider: return "Slider"
+            case .options: return "Option slider"
+            case .button: return "Button"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .slider: return "slider.horizontal.3"
+            case .options: return SlideKind.menu.symbol
+            case .button: return "hand.tap.fill"
+            }
+        }
+        var help: String {
+            switch self {
+            case .slider: return "Slide in it for volume, brightness and more"
+            case .options: return "Slide or hold, and choose from a popup with your own options"
+            case .button: return "Tap or press it to open apps, run shortcuts and more"
+            }
+        }
+        var area: EdgeArea {
+            switch self {
+            case .slider: return EdgeArea(slide: SlideAction(kind: .volume))
+            case .options: return EdgeArea(slide: SlideAction(kind: .menu, options: SlideAction.firstOptions))
+            case .button: return EdgeArea(taps: [TapAction(kind: .playPause)])
+            }
+        }
+    }
+
     private struct Spot {
         var edge: Edge
         var index: Int
         var range: ClosedRange<Double>
+        /// It takes the place of an area that does nothing yet.
+        var fills: Bool
     }
 
-    /// Where the pointer is with a new area.
-    @State private var newArea: CGPoint?
+    @State private var held: (piece: Piece, at: CGPoint)?
+    /// The end of an edge that a new area is being pulled from, once it's there.
+    @State private var growing: (edge: Edge, atStart: Bool)?
     /// The boundary that's being dragged, while it's on a round spot.
     @State private var snapped: CGRect?
+    /// The edge that shows its grid.
+    @State private var gridEdge: Edge?
 
-    private static let width = 452.0
+    static let width = 400.0
     private var pad: CGSize { edges.padSize }
     private var scale: Double { Self.width / pad.width }
     private var height: Double { pad.height * scale }
+    private var movesFreely: Bool { !edges.settings.snapsToGrid || NSEvent.modifierFlags.contains(.command) }
 
     var body: some View {
-        VStack(spacing: 12) {
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(.quaternary.opacity(0.5))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator))
-                ZStack(alignment: .topLeading) {
-                    ForEach(Corner.allCases) { zone(.corner($0)) }
-                    ForEach(Edge.allCases) { edge in
-                        ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
-                    }
+        VStack(spacing: 10) {
+            trackpad
+            HStack(spacing: 8) {
+                ForEach(Piece.allCases) { piece in
+                    chip(piece)
+                        .opacity(held?.piece == piece ? 0.4 : 1)
+                        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("editor"))
+                            .onChanged { held = (piece, $0.location) }
+                            .onEnded { drop(piece, at: $0.location) })
+                        .help(piece.help + ". Drag it onto an edge.")
                 }
-                ForEach(Edge.allCases) { edge in
-                    ForEach(edges.settings[edge].cuts.indices, id: \.self) { handle(edge, $0) }
-                }
-                if let snapped { place(RoundedRectangle(cornerRadius: 1).fill(.yellow), snapped) }
-                if let spot = newArea.flatMap(spot(at:)) {
-                    place(RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.6)), scaled(edges.settings.rect(spot.edge, spot.range, pad)))
-                }
-                TouchDots(touches: edges.touches, settings: edges.settings, pad: pad, scale: scale)
-                    .allowsHitTesting(false)
             }
-            .frame(width: Self.width, height: height)
-
-            HStack(spacing: 10) {
-                chip
-                    .opacity(newArea == nil ? 1 : 0.4)
-                    .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("editor"))
-                        .onChanged { newArea = $0.location }
-                        .onEnded { drop(at: $0.location) })
-                    .help("Drag this onto an edge to give it one more area")
-                Text("Drag it onto an edge, then drag the lines between areas to resize them.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+            HStack(spacing: 18) {
+                Toggle("Snap to grid", isOn: $edges.settings.snapsToGrid)
+                Toggle("Show my finger", isOn: $edges.settings.showsFinger)
             }
-            .frame(width: Self.width)
+            .toggleStyle(.checkbox)
         }
         .overlay(alignment: .topLeading) {
-            if let newArea { chip.position(newArea).allowsHitTesting(false) }
+            if let held { chip(held.piece).position(held.at).allowsHitTesting(false) }
         }
         .coordinateSpace(name: "editor")
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
+        .frame(width: Self.width)
     }
 
-    private var chip: some View {
-        Label("New area", systemImage: "plus.rectangle.on.rectangle")
+    private var trackpad: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.quaternary.opacity(0.5))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator))
+            Text("Drag a piece onto an edge.\nDrag lines, ends and inner sides to resize.\nPull an end inwards for a new area.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(width: Self.width, height: height)
+            ForEach(Corner.allCases) { zone(.corner($0)) }
+            ForEach(Edge.allCases) { edge in
+                ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
+            }
+            if let gridEdge, edges.settings.snapsToGrid { grid(gridEdge) }
+            ForEach(Edge.allCases) { side($0) }
+            ForEach(Corner.allCases) { inner($0) }
+            ForEach(Edge.allCases) { edge in
+                end(edge, atStart: true)
+                end(edge, atStart: false)
+                ForEach(edges.settings[edge].cuts.indices, id: \.self) { handle(edge, $0) }
+            }
+            if let snapped { place(RoundedRectangle(cornerRadius: 1).fill(.yellow), snapped).allowsHitTesting(false) }
+            if let spot = held.flatMap({ spot(at: $0.at) }) {
+                place(RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.6)), scaled(edges.settings.rect(spot.edge, spot.range, pad)))
+                    .allowsHitTesting(false)
+            }
+            if edges.settings.showsFinger {
+                TouchDots(touches: edges.touches, settings: edges.settings, pad: pad, scale: scale).allowsHitTesting(false)
+            }
+        }
+        .frame(width: Self.width, height: height)
+    }
+
+    private func chip(_ piece: Piece) -> some View {
+        Label(piece.label, systemImage: piece.symbol)
             .font(.callout)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Color.accentColor.opacity(0.18), in: Capsule())
+            .background(piece.area.color.opacity(0.25), in: Capsule())
             .contentShape(Capsule())
             .fixedSize()
     }
@@ -84,9 +143,13 @@ struct PadEditor: View {
         CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
     }
 
+    private func onPad(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x / scale, y: point.y / scale) }
+
     private func place(_ view: some View, _ rect: CGRect) -> some View {
         view.frame(width: max(1, rect.width), height: max(1, rect.height)).position(x: rect.midX, y: rect.midY)
     }
+
+    private func tick() { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
 
     // MARK: Areas
 
@@ -101,12 +164,28 @@ struct PadEditor: View {
                 .overlay { shape.strokeBorder(isSelected ? Color.accentColor : area.color.opacity(0.5), lineWidth: isSelected ? 2.5 : 1) }
                 .contentShape(Rectangle())
                 .onTapGesture { selection = at }
+                .contextMenu { menu(at) }
                 .accessibilityElement()
                 .accessibilityLabel(edges.settings.label(at))
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { selection = at }
                 .help(edges.settings.label(at)),
             rect)
+    }
+
+    @ViewBuilder private func menu(_ at: Place) -> some View {
+        if case .edge(let edge, let index) = at {
+            Button("Divide in Two") {
+                edges.settings[edge].divide(index)
+                selection = .edge(edge, index + 1)
+            }
+            .disabled(!edges.settings.canDivide(edge, index, pad))
+            Button("Remove Area") {
+                selection = .edge(edge, max(0, index - 1))
+                edges.settings[edge].remove(index)
+            }
+        }
+        Button("Clear") { edges.settings[at] = at.isCorner ? EdgeArea(trigger: .press) : EdgeArea() }
     }
 
     /// An area in a corner follows the round corner of the trackpad.
@@ -116,62 +195,155 @@ struct PadEditor: View {
                                       bottomTrailingRadius: radius(.bottomRight), topTrailingRadius: radius(.topRight), style: .continuous)
     }
 
-    // MARK: Boundaries
+    // MARK: Resizing
 
     private func line(_ edge: Edge, _ fraction: Double) -> CGRect {
         let rect = scaled(edges.settings.rect(edge, fraction...fraction, pad))
         return edge.isHorizontal ? rect.insetBy(dx: -1.5, dy: 0) : rect.insetBy(dx: 0, dy: -1.5)
     }
 
-    private func handle(_ edge: Edge, _ index: Int) -> some View {
-        let rect = line(edge, edges.settings[edge].cuts[index])
-        let grip = edge.isHorizontal ? rect.insetBy(dx: -5, dy: 0) : rect.insetBy(dx: 0, dy: -5)
-        return place(
-            Color.clear.contentShape(Rectangle())
-                .overlay {
-                    Capsule().fill(.white)
-                        .shadow(color: .black.opacity(0.5), radius: 1.5)
-                        .frame(width: edge.isHorizontal ? 5 : rect.width * 0.7, height: edge.isHorizontal ? rect.height * 0.7 : 5)
-                }
-                .onHover { inside in
-                    if inside { (edge.isHorizontal ? NSCursor.resizeLeftRight : .resizeUpDown).push() } else { NSCursor.pop() }
-                }
-                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("editor"))
-                    .onChanged { drag(edge, index, to: $0.location) }
-                    .onEnded { _ in snapped = nil })
-                .help("Drag to resize. Hold ⌘ to place it exactly."),
-            grip)
+    private func grid(_ edge: Edge) -> some View {
+        let length = edges.settings.span(edge, pad).length
+        let lines = Array(stride(from: EdgeSettings.grid, to: length, by: EdgeSettings.grid))
+        return ForEach(lines, id: \.self) { at in
+            let rect = line(edge, at / length)
+            place(Rectangle().fill(.primary.opacity(0.25)), edge.isHorizontal ? rect.insetBy(dx: 1, dy: 0) : rect.insetBy(dx: 0, dy: 1))
+        }
+        .allowsHitTesting(false)
     }
 
-    private func drag(_ edge: Edge, _ index: Int, to point: CGPoint) {
+    /// Something to drag: `mark` is what you see, `area` is where you can grab it.
+    private func grip(_ mark: some View, _ area: CGRect, _ cursor: NSCursor, _ help: String,
+                      changed: @escaping (CGPoint) -> Void, ended: @escaping () -> Void = {}) -> some View {
+        place(
+            Color.clear.contentShape(Rectangle())
+                .overlay { mark }
+                .onHover { $0 ? cursor.push() : NSCursor.pop() }
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("editor"))
+                    .onChanged { changed(onPad($0.location)) }
+                    .onEnded { _ in
+                        snapped = nil
+                        gridEdge = nil
+                        ended()
+                    })
+                .help(help),
+            area)
+    }
+
+    private func bar(_ width: Double, _ height: Double, _ opacity: Double = 1) -> some View {
+        Capsule().fill(.white.opacity(opacity)).shadow(color: .black.opacity(0.5), radius: 1.5).frame(width: width, height: height)
+    }
+
+    private func handle(_ edge: Edge, _ index: Int) -> some View {
+        let rect = line(edge, edges.settings[edge].cuts[index])
+        let isHorizontal = edge.isHorizontal
+        return grip(bar(isHorizontal ? 5 : rect.width * 0.7, isHorizontal ? rect.height * 0.7 : 5),
+                    isHorizontal ? rect.insetBy(dx: -5, dy: 0) : rect.insetBy(dx: 0, dy: -5),
+                    isHorizontal ? .resizeLeftRight : .resizeUpDown,
+                    "Drag to resize. Hold ⌘ to place it exactly.") { move(edge, index, to: $0) }
+    }
+
+    private func move(_ edge: Edge, _ index: Int, to point: CGPoint) {
         guard edges.settings[edge].cuts.indices.contains(index) else { return }
-        let fraction = edges.settings.position(CGPoint(x: point.x / scale, y: point.y / scale), on: edge, pad).fraction
-        let result = edges.settings.cut(index, of: edge, draggedTo: fraction, pad, freely: NSEvent.modifierFlags.contains(.command))
+        gridEdge = edge
+        let fraction = edges.settings.position(point, on: edge, pad).fraction
+        let result = edges.settings.cut(index, of: edge, draggedTo: fraction, pad, freely: movesFreely)
         if result.at != edges.settings[edge].cuts[index] {
             edges.settings[edge].cuts[index] = result.at
-            if result.snapped { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            if result.snapped { tick() }
         }
         snapped = result.snapped ? line(edge, result.at) : nil
     }
 
-    // MARK: New areas
+    /// The first or last end of an edge. Pulling it inwards makes a new area there.
+    private func end(_ edge: Edge, atStart: Bool) -> some View {
+        let rect = line(edge, atStart ? 0 : 1)
+        let isHorizontal = edge.isHorizontal
+        let inwards = atStart ? 5.0 : -5.0
+        let canGrow = edges.settings.canDivide(edge, atStart ? 0 : edges.settings[edge].areas.count - 1, pad)
+        return grip(bar(isHorizontal ? 4 : rect.width * 0.4, isHorizontal ? rect.height * 0.4 : 4, 0.65).opacity(canGrow ? 1 : 0),
+                    isHorizontal ? rect.insetBy(dx: -3, dy: 0).offsetBy(dx: inwards, dy: 0) : rect.insetBy(dx: 0, dy: -3).offsetBy(dx: 0, dy: inwards),
+                    isHorizontal ? .resizeLeftRight : .resizeUpDown,
+                    "Pull inwards for a new area") { grow(edge, atStart, to: $0) } ended: { growing = nil }
+    }
+
+    private func grow(_ edge: Edge, _ atStart: Bool, to point: CGPoint) {
+        let shortest = EdgeSettings.minLength / edges.settings.span(edge, pad).length
+        let fraction = edges.settings.position(point, on: edge, pad).fraction
+        let length = atStart ? fraction : 1 - fraction
+        if growing == nil {
+            let index = atStart ? 0 : edges.settings[edge].areas.count - 1
+            guard length >= shortest, edges.settings.canDivide(edge, index, pad) else { return }
+            edges.settings[edge].grow(atStart: atStart, to: atStart ? shortest : 1 - shortest)
+            growing = (edge, atStart)
+            tick()
+        } else if length < shortest / 2 {
+            // Pushed back out again.
+            edges.settings[edge].remove(atStart ? 0 : edges.settings[edge].areas.count - 1)
+            growing = nil
+            snapped = nil
+            selection = .edge(edge, atStart ? 0 : edges.settings[edge].areas.count - 1)
+            return
+        }
+        selection = .edge(edge, atStart ? 0 : edges.settings[edge].areas.count - 1)
+        move(edge, atStart ? 0 : edges.settings[edge].cuts.count - 1, to: point)
+    }
+
+    /// The inner side of an edge.
+    private func side(_ edge: Edge) -> some View {
+        let rect = scaled(edges.settings.rect(edge, 0...1, pad))
+        let area: CGRect = switch edge {
+        case .top: CGRect(x: rect.minX, y: rect.maxY - 3, width: rect.width, height: 9)
+        case .bottom: CGRect(x: rect.minX, y: rect.minY - 6, width: rect.width, height: 9)
+        case .left: CGRect(x: rect.maxX - 3, y: rect.minY, width: 9, height: rect.height)
+        case .right: CGRect(x: rect.minX - 6, y: rect.minY, width: 9, height: rect.height)
+        }
+        return grip(bar(edge.isHorizontal ? 34 : 3, edge.isHorizontal ? 3 : 34, 0.65), area, edge.isHorizontal ? .resizeUpDown : .resizeLeftRight,
+                    "Drag to change how far in it goes") { point in
+            let depth = rounded(edges.settings.position(point, on: edge, pad).distance, EdgeSettings.depths)
+            if depth != edges.settings[edge].depth { edges.settings.setDepth(depth, for: edge) }
+        }
+    }
+
+    /// The inner point of a corner.
+    private func inner(_ corner: Corner) -> some View {
+        let rect = scaled(edges.settings.rect(.corner(corner), pad))
+        let at = CGPoint(x: corner.isLeft ? rect.maxX : rect.minX, y: corner.isTop ? rect.maxY : rect.minY)
+        return grip(bar(7, 7, 0.65), CGRect(x: at.x - 7, y: at.y - 7, width: 14, height: 14), .crosshair, "Drag to change the size of the corners") { point in
+            let across = corner.isLeft ? point.x : pad.width - point.x, down = corner.isTop ? point.y : pad.height - point.y
+            let size = rounded(max(across, down), EdgeSettings.cornerSizes)
+            if size != edges.settings.cornerSize { edges.settings.cornerSize = size }
+        }
+    }
+
+    private func rounded(_ millimeters: Double, _ range: ClosedRange<Double>) -> Double {
+        min(range.upperBound, max(range.lowerBound, movesFreely ? millimeters : millimeters.rounded()))
+    }
+
+    // MARK: Pieces
 
     private func spot(at point: CGPoint) -> Spot? {
-        let at = CGPoint(x: point.x / scale, y: point.y / scale)
+        let at = onPad(point)
         let near = Edge.allCases
             .map { ($0, edges.settings.position(at, on: $0, pad)) }
             .filter { abs($0.1.distance) < max(15, edges.settings[$0.0].depth) && (0...1).contains($0.1.fraction) }
             .min { abs($0.1.distance) < abs($1.1.distance) }
-        guard let (edge, position) = near,
-              let spot = edges.settings[edge].insertion(at: position.fraction, max: edge.maxAreas,
-                                                        minLength: EdgeSettings.minLength / edges.settings.span(edge, pad).length) else { return nil }
-        return Spot(edge: edge, index: spot.index, range: spot.range)
+        guard let (edge, position) = near else { return nil }
+        let strip = edges.settings[edge], under = strip.index(at: position.fraction)
+        if strip.areas[under].isOff { return Spot(edge: edge, index: under, range: strip.range(under), fills: true) }
+        guard let spot = strip.insertion(at: position.fraction, max: edge.maxAreas,
+                                         minLength: EdgeSettings.minLength / edges.settings.span(edge, pad).length) else { return nil }
+        return Spot(edge: edge, index: spot.index, range: spot.range, fills: false)
     }
 
-    private func drop(at point: CGPoint) {
-        defer { newArea = nil }
+    private func drop(_ piece: Piece, at point: CGPoint) {
+        defer { held = nil }
         guard let spot = spot(at: point) else { return }
-        edges.settings[spot.edge].insert(EdgeArea(), (spot.index, spot.range))
+        if spot.fills {
+            edges.settings[spot.edge].areas[spot.index] = piece.area
+        } else {
+            edges.settings[spot.edge].insert(piece.area, (spot.index, spot.range))
+        }
         selection = .edge(spot.edge, spot.index)
     }
 }
@@ -197,7 +369,7 @@ private struct AreaIcons: View {
     }
 }
 
-/// The fingers on the trackpad right now, and the area they're in.
+/// The fingers on the trackpad right now: a fingertip, so it doesn't look like the pointer.
 private struct TouchDots: View {
     @ObservedObject var touches: LiveTouches
     let settings: EdgeSettings
@@ -208,20 +380,26 @@ private struct TouchDots: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(touches.contacts, id: \.id) { contact in
-                Circle().fill(.primary.opacity(0.35))
-                    .overlay(Circle().strokeBorder(settings.place(at: contact.at, pad) == nil ? Color.secondary : .accentColor, lineWidth: 2))
-                    .frame(width: 22, height: 22)
+                let color = settings.place(at: contact.at, pad) == nil ? Color.pink : .green
+                Ellipse().fill(color.opacity(0.35))
+                    .overlay(Ellipse().strokeBorder(color, lineWidth: 2.5))
+                    .frame(width: 28, height: 34)
                     .position(x: contact.at.x * scale, y: contact.at.y * scale)
             }
         }
     }
 }
 
+extension Place {
+    var isCorner: Bool { if case .corner = self { return true } else { return false } }
+}
+
 extension EdgeArea {
-    /// Sliders, buttons and areas that are both each have their own color.
+    /// Sliders, option sliders, buttons and areas that are more than one each have their own color.
     var color: Color {
         if isOff { return .secondary }
         if slide.kind == .none { return .orange }
+        if slide.kind == .menu { return .teal }
         return activeTaps.isEmpty ? .blue : .purple
     }
 }

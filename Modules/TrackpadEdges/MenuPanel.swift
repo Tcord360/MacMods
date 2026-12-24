@@ -14,29 +14,19 @@ final class MenuPanel {
     }
 
     private let model = Model()
-    private var panel: OverlayPanel?
+    private var panel: EdgePanel?
 
     func show(_ options: [TapAction], hasCancel: Bool, chosen: Int) {
         model.options = options
         model.hasCancel = hasCancel
         model.chosen = chosen
-        let panel = panel ?? make()
+        let panel = panel ?? EdgePanel(MenuView(model: model))
         self.panel = panel
-        guard let screen = OverlayPanel.currentScreen?.visibleFrame, let view = panel.contentView else { return }
-        let size = view.fittingSize
-        panel.setFrame(CGRect(x: screen.midX - size.width / 2, y: screen.minY + 40, width: size.width, height: size.height), display: true)
-        panel.orderFrontRegardless()
+        panel.showAtBottom()
     }
 
     func choose(_ index: Int?) { model.chosen = index }
     func hide() { panel?.orderOut(nil) }
-
-    private func make() -> OverlayPanel {
-        let panel = OverlayPanel()
-        panel.ignoresMouseEvents = true
-        panel.contentView = NSHostingView(rootView: MenuView(model: model))
-        return panel
-    }
 }
 
 private struct MenuView: View {
@@ -58,7 +48,7 @@ private struct MenuView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(14)
-        .modifier(GlassCard(radius: 26))
+        .edgeGlass(26)
         .fixedSize()
         .animation(.snappy(duration: 0.15), value: model.chosen)
     }

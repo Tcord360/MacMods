@@ -89,6 +89,16 @@ struct EdgeRecognizer {
     var deadline: TimeInterval? { [sequence?.deadline, menuTime].compactMap { $0 }.min() }
     var isSliding: Bool { if case .sliding = phase { return true } else { return false } }
 
+    /// Whether the pointer should stay where it is: during a slide, and also while it isn't clear yet
+    /// whether this is one, so the pointer doesn't make a small jump first.
+    func holdsPointer(_ time: TimeInterval) -> Bool {
+        switch phase {
+        case .sliding: return true
+        case .watching(let touch): return touch.area.slide.kind != .none && time - touch.began <= Self.slideStartTime
+        case .idle, .ignoring: return false
+        }
+    }
+
     /// The fingers on the trackpad now. `typing`: a key was pressed a moment ago.
     mutating func update(_ contacts: [Contact], pad: CGSize, settings: EdgeSettings, time: TimeInterval, typing: Bool) -> [Output] {
         step(contacts, pad, settings, time, typing) + tick(time)

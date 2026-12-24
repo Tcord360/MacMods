@@ -33,13 +33,13 @@ final class TrackpadEdgesTool: NSObject, MacModPlugin {
         NSHostingController(rootView: TrackpadSettingsView(edges: edges))
     }
 
-    func settingsWindowWillClose() { edges.showsTouches = false }
+    func settingsWindowWillClose() { edges.isEditing = false }
 }
 
 struct TrackpadSettingsView: View {
     @ObservedObject var edges: TrackpadEdges
     @State var selection = Place.edge(.top, 0)
-    var height = 780.0
+    var height = 720.0
 
     private var pad: CGSize { edges.padSize }
 
@@ -47,16 +47,16 @@ struct TrackpadSettingsView: View {
         // The trackpad stays in sight while the settings of an area scroll.
         VStack(spacing: 0) {
             PadEditor(edges: edges, selection: $selection).padding(.top, 16)
-            depth.frame(width: 452, alignment: .leading).padding(.vertical, 6)
+            depth.frame(width: PadEditor.width, alignment: .leading).padding(.vertical, 6)
             form
         }
         .frame(width: 540, height: height)
         .onAppear {
-            edges.showsTouches = true
+            edges.isEditing = true
             // Otherwise the first number field takes the keyboard.
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
-        .onDisappear { edges.showsTouches = false }
+        .onDisappear { edges.isEditing = false }
     }
 
     private var form: some View {
@@ -75,7 +75,7 @@ struct TrackpadSettingsView: View {
                 } header: {
                     Text("Size")
                 } footer: {
-                    SectionNote("An edge can have up to 8 areas at the top and bottom and 4 on the sides. The lines between them snap into place; hold ⌘ to place them exactly.")
+                    SectionNote("An edge can have up to 8 areas at the top and bottom and 4 on the sides. With Snap to grid on, their lines go in steps of half a centimeter; hold ⌘ to place one exactly.")
                 }
             }
 
@@ -92,13 +92,17 @@ struct TrackpadSettingsView: View {
                     Toggle("When you tap", isOn: $edges.settings.haptics.onTaps)
                     Toggle("While you slide", isOn: $edges.settings.haptics.onSlides)
                     if edges.settings.haptics.onSlides {
-                        SizeRow(title: "Distance between clicks", range: 2...15, millimeters: $edges.settings.haptics.spacing)
+                        Picker("Steps in volume, brightness and the play bar", selection: $edges.settings.haptics.steps) {
+                            ForEach([8, 16, 32], id: \.self) { Text("\($0)").tag($0) }
+                        }
+                        SizeRow(title: "Distance between clicks when scrolling", range: 2...15, millimeters: $edges.settings.haptics.spacing)
                     }
                 }
             }
 
             Section {
-                Toggle("Show on the screen what's happening", isOn: $edges.settings.showsOnScreen)
+                Toggle("Show a popup at the bottom of the screen", isOn: $edges.settings.showsOnScreen)
+                Toggle("Use macOS's own popup for volume and brightness", isOn: $edges.settings.usesNativePopups)
                 Button("Go Back to the Standard Layout") {
                     edges.settings = EdgeSettings()
                     selection = .edge(.top, 0)
@@ -106,7 +110,7 @@ struct TrackpadSettingsView: View {
             } header: {
                 Text("General")
             } footer: {
-                SectionNote("An area only reacts to one finger that starts in it. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
+                SectionNote("macOS decides where its own popup shows, and always goes in 16 steps. An area only reacts to one finger that starts in it. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
             }
         }
         .formStyle(.grouped)

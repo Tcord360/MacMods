@@ -9,6 +9,9 @@ final class ActionRunner {
     private let hud = EdgeHUD()
     private let menu = MenuPanel()
     private var showsOnScreen = true
+    private var usesNativePopups = false
+    /// How many quarter steps the media keys have gone, up minus down.
+    private var quarters = 0
     private var feel = HapticSettings()
 
     /// Millimeters for a level to go all the way, at normal speed.
@@ -20,8 +23,9 @@ final class ActionRunner {
 
     private enum Slide {
         case level(Level, value: Double)
-        /// The media keys, for a level that can't be read or set, like the volume of some monitors.
-        case keys(up: MediaKey, down: MediaKey)
+        /// The media keys, which show macOS's own popup. Without a level when it can't be read or
+        /// set, like the volume of some monitors.
+        case keys(up: MediaKey, down: MediaKey, Level?)
         case playBar(NowPlaying.State?)
         case scroll
         case steps(Double)
@@ -53,6 +57,7 @@ final class ActionRunner {
             // In the middle, so there's room to slide both ways.
             let middle = Double((options.count - 1) / 2)
             slide = .menu(position: middle, hasStrayed: false)
+            hud.hide()
             menu.show(options, hasCancel: action.hasCancel, chosen: Int(middle))
             click(sliding: true)
         case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
@@ -80,7 +85,12 @@ final class ActionRunner {
 
     private func beginLevel(_ level: Level, _ up: MediaKey, _ down: MediaKey) {
         guard let value = level.get() else {
-            slide = .keys(up: up, down: down)
+            slide = .keys(up: up, down: down, nil)
+            return
+        }
+        if usesNativePopups {
+            slide = .keys(up: up, down: down, level)
+            quarters = 0
             return
         }
         slide = .level(level, value: value)
@@ -97,16 +107,22 @@ final class ActionRunner {
             slide = .level(level, value: new)
             level.set(new)
             show(action.kind.symbol, action.kind.label, new)
-            // The end feels firmer than the way there.
-            if new == 0 || new == 1 { click(feel.strength.stronger, sliding: true) } else { travel(millimeters) }
-        case .keys(let up, let down):
+            clickSteps(from: value, to: new)
+        case .keys(let up, let down, nil):
             step(distance, 5) { ($0 ? up : down).press() }
+        case .keys(let up, let down, let level?):
+            // macOS goes in 16 steps, each in quarters.
+            step(distance, Self.fullSlide / 64, clicks: false) { isUp in
+                (isUp ? up : down).press(quarter: true)
+                quarters += isUp ? 1 : -1
+                let value = level.get() ?? 0.5
+                if quarters % 4 == 0, isUp ? value < 1 : value > 0 { click(sliding: true) }
+            }
         case .playBar(let state):
             // Until it's known what plays, the distance is kept for later.
             rest += distance
             if state != nil {
                 movePlayBar(rest)
-                travel(millimeters)
             }
         case .scroll:
             scroll(distance)
@@ -150,12 +166,19 @@ final class ActionRunner {
         if finished, case .playBar(let state?) = slide, movedPlayBar { NowPlaying.shared.seek(to: state.elapsed) }
     }
 
-    private func step(_ distance: Double, _ length: Double, _ each: (_ up: Bool) -> Void) {
+    /// Clicks when a step of the bar in the popup fills up or empties, and firmer at the ends.
+    private func clickSteps(from old: Double, to new: Double) {
+        if new != old, new == 0 || new == 1 { return click(feel.strength.stronger, sliding: true) }
+        let steps = Double(feel.steps)
+        if Int(old * steps) != Int(new * steps) { click(sliding: true) }
+    }
+
+    private func step(_ distance: Double, _ length: Double, clicks: Bool = true, _ each: (_ up: Bool) -> Void) {
         rest += distance
         while abs(rest) >= length {
             each(rest > 0)
             rest -= rest > 0 ? length : -length
-            click(sliding: true)
+            if clicks { click(sliding: true) }
         }
     }
 
@@ -163,11 +186,13 @@ final class ActionRunner {
         guard case .playBar(var state?) = slide else { return }
         // The whole bar for a song. In a long video that would jump minutes at a time.
         let perMillimeter = min(state.duration / Self.fullSlide, 10)
+        let before = state.elapsed
         state.elapsed = min(state.duration, max(0, state.elapsed + distance * perMillimeter))
         slide = .playBar(state)
         if distance != 0 {
             rest = 0
             movedPlayBar = true
+            clickSteps(from: before / state.duration, to: state.elapsed / state.duration)
         }
         show(action.kind.symbol, "\(Self.time(state.elapsed)) / \(Self.time(state.duration))", state.elapsed / state.duration)
     }
@@ -314,6 +339,7 @@ final class ActionRunner {
 
     private func use(_ settings: EdgeSettings) {
         showsOnScreen = settings.showsOnScreen
+        usesNativePopups = settings.usesNativePopups
         feel = settings.haptics
     }
 
@@ -330,7 +356,7 @@ final class ActionRunner {
     }
 
     private func show(_ symbol: String, _ title: String, _ value: Double? = nil) {
-        if showsOnScreen { hud.show(symbol, title, value) }
+        if showsOnScreen { hud.show(symbol, title, value, steps: feel.steps) }
     }
 
     private func missing(_ action: TapAction) {

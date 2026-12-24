@@ -128,10 +128,12 @@ enum MediaKey: Int {
     case soundUp = 0, soundDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7
     case playPause = 16, next = 17, previous = 18, lightUp = 21, lightDown = 22
 
-    func press() {
+    /// `quarter`: a quarter of a normal step, as with ⇧⌥ on the keyboard.
+    func press(quarter: Bool = false) {
+        let held: NSEvent.ModifierFlags = quarter ? [.shift, .option] : []
         for down in [true, false] {
             let state = down ? 0xA : 0xB
-            NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+            NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: held.union(NSEvent.ModifierFlags(rawValue: UInt(state << 8))),
                                timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
                                data1: (rawValue << 16) | (state << 8), data2: -1)?
                 .cgEvent?.post(tap: .cghidEventTap)
