@@ -230,8 +230,11 @@ struct PadEditor: View {
             area)
     }
 
-    private func bar(_ width: Double, _ height: Double, _ opacity: Double = 1) -> some View {
-        Capsule().fill(.white.opacity(opacity)).shadow(color: .black.opacity(0.5), radius: 1.5).frame(width: width, height: height)
+    /// The lines between areas are white; the quieter handles go with light and dark mode.
+    private func bar(_ width: Double, _ height: Double, isQuiet: Bool = false) -> some View {
+        Capsule().fill(isQuiet ? AnyShapeStyle(.primary.opacity(0.55)) : AnyShapeStyle(.white))
+            .shadow(color: .black.opacity(isQuiet ? 0 : 0.5), radius: 1.5)
+            .frame(width: width, height: height)
     }
 
     private func handle(_ edge: Edge, _ index: Int) -> some View {
@@ -261,7 +264,7 @@ struct PadEditor: View {
         let isHorizontal = edge.isHorizontal
         let inwards = atStart ? 5.0 : -5.0
         let canGrow = edges.settings.canDivide(edge, atStart ? 0 : edges.settings[edge].areas.count - 1, pad)
-        return grip(bar(isHorizontal ? 4 : rect.width * 0.4, isHorizontal ? rect.height * 0.4 : 4, 0.65).opacity(canGrow ? 1 : 0),
+        return grip(bar(isHorizontal ? 4 : rect.width * 0.4, isHorizontal ? rect.height * 0.4 : 4, isQuiet: true).opacity(canGrow ? 1 : 0),
                     isHorizontal ? rect.insetBy(dx: -3, dy: 0).offsetBy(dx: inwards, dy: 0) : rect.insetBy(dx: 0, dy: -3).offsetBy(dx: 0, dy: inwards),
                     isHorizontal ? .resizeLeftRight : .resizeUpDown,
                     "Pull inwards for a new area") { grow(edge, atStart, to: $0) } ended: { growing = nil }
@@ -298,7 +301,7 @@ struct PadEditor: View {
         case .left: CGRect(x: rect.maxX - 3, y: rect.minY, width: 9, height: rect.height)
         case .right: CGRect(x: rect.minX - 6, y: rect.minY, width: 9, height: rect.height)
         }
-        return grip(bar(edge.isHorizontal ? 34 : 3, edge.isHorizontal ? 3 : 34, 0.65), area, edge.isHorizontal ? .resizeUpDown : .resizeLeftRight,
+        return grip(bar(edge.isHorizontal ? 34 : 3, edge.isHorizontal ? 3 : 34, isQuiet: true), area, edge.isHorizontal ? .resizeUpDown : .resizeLeftRight,
                     "Drag to change how far in it goes") { point in
             let depth = rounded(edges.settings.position(point, on: edge, pad).distance, EdgeSettings.depths)
             if depth != edges.settings[edge].depth { edges.settings.setDepth(depth, for: edge) }
@@ -309,7 +312,7 @@ struct PadEditor: View {
     private func inner(_ corner: Corner) -> some View {
         let rect = scaled(edges.settings.rect(.corner(corner), pad))
         let at = CGPoint(x: corner.isLeft ? rect.maxX : rect.minX, y: corner.isTop ? rect.maxY : rect.minY)
-        return grip(bar(7, 7, 0.65), CGRect(x: at.x - 7, y: at.y - 7, width: 14, height: 14), .crosshair, "Drag to change the size of the corners") { point in
+        return grip(bar(7, 7, isQuiet: true), CGRect(x: at.x - 7, y: at.y - 7, width: 14, height: 14), .crosshair, "Drag to change the size of the corners") { point in
             let across = corner.isLeft ? point.x : pad.width - point.x, down = corner.isTop ? point.y : pad.height - point.y
             let size = rounded(max(across, down), EdgeSettings.cornerSizes)
             if size != edges.settings.cornerSize { edges.settings.cornerSize = size }

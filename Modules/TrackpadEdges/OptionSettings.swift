@@ -29,16 +29,20 @@ struct OptionSettings: View {
     private var preview: some View {
         let items = slide.menuItems
         let size = MenuPopup.size(items.count, hasCancel: slide.hasCancel)
-        let scale = min(1, Self.previewWidth / size.width)
+        // A long one scrolls, so it can still be read.
+        let scale = max(0.72, min(1, Self.previewWidth / size.width))
+        let popup = MenuPopup(options: items, hasCancel: slide.hasCancel, chosen: selected.flatMap { at in items.firstIndex { $0.id == slide.options[at].id } }) {
+            selection = $0
+        }
+        .scaleEffect(scale)
+        .frame(width: size.width * scale, height: size.height * scale)
         return ZStack {
             if items.isEmpty {
                 Text("Add an option to see the popup").foregroundStyle(.secondary).frame(height: 80)
+            } else if size.width * scale > Self.previewWidth {
+                ScrollView(.horizontal) { popup.padding(.horizontal, 12) }
             } else {
-                MenuPopup(options: items, hasCancel: slide.hasCancel, chosen: selected.flatMap { at in items.firstIndex { $0.id == slide.options[at].id } }) {
-                    selection = $0
-                }
-                .scaleEffect(scale)
-                .frame(width: size.width * scale, height: size.height * scale)
+                popup
             }
         }
         .frame(maxWidth: .infinity)
@@ -98,7 +102,7 @@ struct OptionSettings: View {
                     .onChanged { drag(option.id, by: $0.translation.height) }
                     .onEnded { _ in withAnimation(.snappy(duration: 0.15)) { dragged = nil } })
                 .help("Drag to change the order")
-            OptionIcon(option: option, size: 15).frame(width: 20, height: 20)
+            OptionIcon(option: option, size: 14).frame(width: 26, height: 20)
             Text(option.title).lineLimit(1)
             Spacer(minLength: 0)
             Button { slide.options.removeAll { $0.id == option.id } } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }

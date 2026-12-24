@@ -238,6 +238,8 @@ MainActor.assumeIsolated {
     menu.move(menu.options[2].id, to: 3)
     Test.check("and not past the end", menu.options.map(\.kind) == [.missionControl, .lockScreen, .screenshot])
 
+    Test.check("a website is called by its name", ["https://www.example.com/", "example.com"].allSatisfy { TapAction(kind: .website, target: $0).title == "example.com" })
+
     // MARK: Shapes
 
     /// A preset as a hand would draw it: about 30 mm, a bit uneven, turned and squashed.

@@ -202,7 +202,10 @@ struct TapAction: Codable, Equatable, Identifiable {
         switch kind {
         case .app where !target.isEmpty: return URL(fileURLWithPath: target).deletingPathExtension().lastPathComponent
         case .app, .file: return target.isEmpty ? kind.label : FileManager.default.displayName(atPath: target)
-        case .shortcut, .website: return target.isEmpty ? kind.label : target
+        case .shortcut: return target.isEmpty ? kind.label : target
+        case .website:
+            let name = target.replacing(#/^\s*(https?://)?(www\.)?/#.ignoresCase(), with: "").replacing(#//\s*$/#, with: "")
+            return name.isEmpty ? kind.label : name
         case .key: return key?.label ?? kind.label
         case .skipAhead: return "\(seconds) seconds ahead"
         case .skipBack: return "\(seconds) seconds back"
