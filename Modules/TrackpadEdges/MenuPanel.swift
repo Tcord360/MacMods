@@ -99,7 +99,7 @@ struct OptionIcon: View {
 
     var body: some View {
         if [.app, .file].contains(option.kind), !option.target.isEmpty {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: option.target)).resizable()
+            Image(nsImage: NSWorkspace.shared.icon(forFile: option.target)).resizable().scaledToFit()
         } else {
             Image(systemName: option.kind.symbol).font(.system(size: size, weight: .medium))
         }

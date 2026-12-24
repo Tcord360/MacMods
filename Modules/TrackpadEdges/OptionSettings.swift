@@ -31,7 +31,7 @@ struct OptionSettings: View {
         let items = slide.menuItems
         let size = MenuPopup.size(items.count, hasCancel: slide.hasCancel, hasNames: slide.hasNames)
         // A long one scrolls, so it can still be read.
-        let scale = max(0.72, min(1, Self.previewWidth / size.width))
+        let scale = max(0.66, min(1, Self.previewWidth / size.width))
         let popup = MenuPopup(options: items, hasCancel: slide.hasCancel, hasNames: slide.hasNames, chosen: selected.flatMap { at in items.firstIndex { $0.id == slide.options[at].id } }) {
             selection = $0
         }

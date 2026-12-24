@@ -312,9 +312,9 @@ final class ActionRunner {
         if kind == .tabs {
             if up == nil { show(kind.symbol, kind.label) }
             // The app needs a moment to switch.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (up == nil ? 0 : 0.08)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (up == nil ? 0 : 0.08)) { [weak self] in
                 MainActor.assumeIsolated {
-                    Previews.windowTitle { [weak self] title in
+                    Previews.windowTitle { title in
                         guard let self, self.slideNumber == number, self.action.kind == .tabs else { return }
                         self.show(kind.symbol, title ?? (up == nil ? kind.label : up == true ? kind.upLabel : kind.downLabel))
                     }
