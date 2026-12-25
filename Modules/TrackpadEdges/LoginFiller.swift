@@ -69,8 +69,27 @@ enum LoginFiller {
         for _ in 0..<25 where !isReady(app, before, isUnknown) { await wait(0.08) }
         guard isReady(app, before, isUnknown) else { return "Not filled in, because you're somewhere else now" }
         await enter(password)
+        if !(await hasArrived(password, in: app)) {
+            // A busy Mac can lose a key. Once more, slower and over what's there now.
+            guard isReady(app, before, isUnknown) else { return "Not filled in, because you're somewhere else now" }
+            Keys.press(Keys.code(for: "a") ?? 0, .maskCommand)
+            await wait(0.05)
+            await enter(password, pause: 0.03)
+            guard await hasArrived(password, in: app) else { return "Check the password, because not all of it may have arrived" }
+        }
         if options.pressesReturn { Keys.press(CGKeyCode(kVK_Return), []) }
         return nil
+    }
+
+    /// Whether the password field has as many characters as it should. True when the app doesn't say.
+    private static func hasArrived(_ password: String, in app: pid_t) async -> Bool {
+        for _ in 0..<8 {
+            await wait(0.06)
+            let dots: String? = element(in: app).flatMap { AX.value($0, kAXValueAttribute) }
+            guard let dots, !dots.isEmpty else { return true }
+            if dots.count == password.count || dots.utf16.count == password.utf16.count { return true }
+        }
+        return false
     }
 
     private static func isReady(_ app: pid_t, _ before: AXUIElement?, _ isUnknown: Bool) -> Bool {
@@ -98,7 +117,7 @@ enum LoginFiller {
     // MARK: Typing
 
     /// With the real keys where the keyboard layout has them, because some apps look at those.
-    private static func enter(_ text: String) async {
+    private static func enter(_ text: String, pause: Double = 0.008) async {
         let keys = layout()
         let source = CGEventSource(stateID: .privateState)
         for character in text {
@@ -112,7 +131,8 @@ enum LoginFiller {
                 }
                 event.post(tap: .cgSessionEventTap)
             }
-            await wait(0.004)
+            // Characters without a key of their own get lost when others follow too soon.
+            await wait(key == nil ? max(pause, 0.03) : pause)
         }
     }
 
