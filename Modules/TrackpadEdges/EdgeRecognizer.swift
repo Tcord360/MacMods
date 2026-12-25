@@ -13,6 +13,10 @@ struct Contact: Equatable {
     var id: Int32
     /// In millimeters from the top left.
     var at: CGPoint
+    /// The oval that touches the trackpad, as macOS gives it. Zero when it doesn't say.
+    var long = 0.0
+    var short = 0.0
+    var angle = 0.0
 }
 
 struct EdgeRecognizer {

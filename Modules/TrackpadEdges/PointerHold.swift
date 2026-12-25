@@ -37,7 +37,8 @@ enum PointerHold {
     /// by itself.
     static func keep(at point: CGPoint) {
         let time = ProcessInfo.processInfo.systemUptime
-        let away = CGEvent(source: nil).map { hypot($0.location.x - point.x, $0.location.y - point.y) } ?? 0
+        let now = CGEvent(source: nil)?.location ?? point
+        let away = Double(hypot(now.x - point.x, now.y - point.y))
         if away > 0.5 {
             moves += 1
             furthest = max(furthest, away)
