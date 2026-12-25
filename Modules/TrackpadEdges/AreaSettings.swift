@@ -16,7 +16,9 @@ struct AreaSettings: View {
     var body: some View {
         if let edge {
             Section {
-                SlideSettings(edge: edge, slide: $area.slide, logins: $edges.settings.logins, store: edges.logins)
+                SlideSettings(edge: edge, slide: $area.slide, logins: $edges.settings.logins, store: edges.logins, look: edges.settings.color,
+                              colorsBars: edges.settings.colorsBars, areaColor: edges.settings.colors[place])
+                    .environment(\.selectionColor, edges.settings.selectionColor(area.slide, at: place))
             } header: {
                 HStack {
                     Text("\(edges.settings.label(place)): slide")
@@ -82,6 +84,15 @@ private struct SlideSettings: View {
     @Binding var slide: SlideAction
     @Binding var logins: LoginOptions
     let store: LoginStore
+    /// The color for every area, for when this one gets its own.
+    let look: SelectionColor
+    let colorsBars: Bool
+    let areaColor: Color?
+    @Environment(\.selectionColor) private var selectionColor
+
+    private var showsColor: Bool {
+        slide.kind.opensPopup || colorsBars && (slide.kind.isLevel || [.playBar, .scroll, .scrollSideways, .desktops].contains(slide.kind))
+    }
 
     var body: some View {
         Picker("Slide", selection: $slide.kind) {
@@ -113,12 +124,16 @@ private struct SlideSettings: View {
                     Text("\(slide.steps)").monospacedDigit().frame(width: 30, alignment: .trailing)
                 }
             }
-            StepBar(value: 0.5, steps: slide.steps).padding(.vertical, 4)
+            StepBar(value: 0.5, steps: slide.steps, color: colorsBars ? selectionColor : nil).padding(.vertical, 4)
             if slide.kind == .volume || slide.kind == .brightness { SectionNote("macOS's own popup always has 16 steps.") }
         }
         if slide.kind == .keys {
             KeyRow(title: "Keys for up", key: $slide.upKey)
             KeyRow(title: "Keys for down", key: $slide.downKey)
+        }
+        if showsColor {
+            Toggle("A selection color of its own", isOn: Binding { slide.color != nil } set: { slide.color = $0 ? look : nil })
+            if let own = slide.color { ColorRow(title: "Selection color here", choice: Binding { own } set: { slide.color = $0 }, area: areaColor) }
         }
         if slide.kind == .script { ScriptRow(script: $slide.script, isSlide: true) }
         if slide.kind == .logins {
@@ -203,6 +218,7 @@ struct TapSettings: View {
 /// A pattern of your own, made of short and long taps.
 private struct PatternRow: View {
     @Binding var pattern: String
+    @Environment(\.selectionColor) private var selectionColor
 
     var body: some View {
         LabeledContent {
@@ -214,7 +230,7 @@ private struct PatternRow: View {
         } label: {
             HStack(spacing: 5) {
                 ForEach(Array(pattern.enumerated()), id: \.offset) { _, beat in
-                    Capsule().fill(Color.accentColor).frame(width: beat == "-" ? 24 : 9, height: 9)
+                    Capsule().fill(selectionColor).frame(width: beat == "-" ? 24 : 9, height: 9)
                 }
             }
             .accessibilityElement()
