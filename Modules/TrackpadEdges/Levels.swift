@@ -133,10 +133,13 @@ enum MediaKey: Int {
         let held: NSEvent.ModifierFlags = quarter ? [.shift, .option] : []
         for down in [true, false] {
             let state = down ? 0xA : 0xB
-            NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: held.union(NSEvent.ModifierFlags(rawValue: UInt(state << 8))),
+            let event = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: held.union(NSEvent.ModifierFlags(rawValue: UInt(state << 8))),
                                timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
                                data1: (rawValue << 16) | (state << 8), data2: -1)?
-                .cgEvent?.post(tap: .cghidEventTap)
+                .cgEvent
+            // It has a place on the screen too, which would be the corner.
+            if let now = CGEvent(source: nil)?.location { event?.location = now }
+            event?.post(tap: .cghidEventTap)
         }
     }
 }

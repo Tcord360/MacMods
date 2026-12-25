@@ -74,6 +74,8 @@ struct EdgeRecognizer {
         /// A finger is in an area, and it isn't clear yet what it's doing.
         case watching(Touch)
         case sliding(Slide)
+        /// The slide stopped because the finger left the area, but it's still on the trackpad.
+        case stopped
         /// Whatever this is, it's not for us until all fingers are off.
         case ignoring
     }
@@ -97,10 +99,11 @@ struct EdgeRecognizer {
     var isSliding: Bool { if case .sliding = phase { return true } else { return false } }
 
     /// Whether the pointer should stay where it is: during a slide, and also while it isn't clear yet
-    /// whether this is one, so the pointer doesn't make a small jump first.
+    /// whether this is one, so the pointer doesn't make a small jump first. After a slide that stopped
+    /// it waits for the finger to lift.
     func holdsPointer(_ time: TimeInterval) -> Bool {
         switch phase {
-        case .sliding: return true
+        case .sliding, .stopped: return true
         case .watching(let touch): return touch.area.slide.kind != .none && time - touch.began <= Self.slideStartTime
         case .idle, .ignoring: return false
         }
@@ -168,13 +171,13 @@ struct EdgeRecognizer {
                 if hasStrayed != slide.hasStrayed { outputs.append(.strayed(hasStrayed)) }
                 slide.hasStrayed = hasStrayed
             } else if hasStrayed, settings.stopsOutside {
-                phase = .ignoring
+                phase = .stopped
                 return [.slideStopped]
             }
             phase = .sliding(slide)
             return outputs
 
-        case .ignoring:
+        case .ignoring, .stopped:
             if contacts.isEmpty {
                 phase = .idle
                 emptied = time
@@ -207,7 +210,7 @@ struct EdgeRecognizer {
         tapped = -.infinity
         switch phase {
         case .idle: return (isForTap, [])
-        case .ignoring: return (false, [])
+        case .ignoring, .stopped: return (false, [])
         case .sliding: return (true, [])
         case .watching(var touch):
             if isForTap { return (true, []) }
