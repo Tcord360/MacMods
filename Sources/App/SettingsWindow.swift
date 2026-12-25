@@ -4,6 +4,7 @@
 
 import Cocoa
 import SwiftUI
+import Combine
 
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
@@ -15,9 +16,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.controller = controller
         var pages: [SettingsPage] = []
 
-        let general = NSHostingController(rootView: GeneralSettingsView(app: controller, updater: controller.updater))
+        let general = NSHostingController(rootView: GeneralSettingsView(app: controller, updater: controller.updater).selectionTint())
         pages.append(SettingsPage(id: "general", title: "General", symbol: "gearshape", controller: general))
-        let modules = NSHostingController(rootView: ModulesSettingsView(app: controller))
+        let modules = NSHostingController(rootView: ModulesSettingsView(app: controller).selectionTint())
         pages.append(SettingsPage(id: "modules", title: "Modules", symbol: "square.stack.3d.up", controller: modules))
         for tool in controller.tools {
             pages.append(SettingsPage(id: tool.toolID, title: tool.title, symbol: tool.symbol,
@@ -203,6 +204,7 @@ final class SettingsTabButton: NSView {
     private let action: () -> Void
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
+    private var colorChange: AnyCancellable?
     var isSelected = false { didSet { updateLook() } }
 
     init(title: String, symbol: String, action: @escaping () -> Void) {
@@ -232,6 +234,10 @@ final class SettingsTabButton: NSView {
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
         ])
         updateLook()
+        // The new choice is only there after this.
+        colorChange = SelectionColors.shared.$choice.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateLook() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -251,7 +257,7 @@ final class SettingsTabButton: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = isSelected ? NSColor.labelColor.withAlphaComponent(0.09).cgColor : NSColor.clear.cgColor
         }
-        icon.contentTintColor = isSelected ? .controlAccentColor : .secondaryLabelColor
+        icon.contentTintColor = isSelected ? NSColor(SelectionColors.shared.onPage) : .secondaryLabelColor
         label.textColor = isSelected ? .labelColor : .secondaryLabelColor
         setAccessibilityValue(isSelected)
     }
@@ -298,7 +304,7 @@ final class ToolPaneController: NSViewController {
         if app.isRunning(tool) {
             next = tool.makeSettingsController()
         } else {
-            let off = NSHostingController(rootView: ToolOffView(tool: tool, app: app))
+            let off = NSHostingController(rootView: ToolOffView(tool: tool, app: app).selectionTint())
             next = off
         }
         addChild(next)
@@ -339,7 +345,7 @@ struct ToolOffView: View {
                 Text("It stops completely after MacMod's restarts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Button("Turn On \(tool.title)") { app.setEnabled(tool, true) }
+            Button { app.setEnabled(tool, true) } label: { Text("Turn On \(tool.title)").readableOnSelection() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
         }

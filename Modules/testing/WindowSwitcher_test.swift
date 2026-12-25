@@ -44,7 +44,8 @@ MainActor.assumeIsolated {
     Test.check("and again goes back", comesFront("Three.txt"), front())
     Test.wait(0.5)
 
-    // Held: the panel shows, and Tab steps through.
+    // Held: the panel shows in the color chosen in MacMod's, and Tab steps through.
+    UserDefaults.standard.set("#C2185B", forKey: ModColor.key)
     holdOption(); tab()
     Test.wait(1.5)
     print("Offered: \(tool.switcher.items.map { "\($0.appName)/\($0.title)" })")

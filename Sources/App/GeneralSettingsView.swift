@@ -57,6 +57,10 @@ struct GeneralSettingsView: View {
                 Text("General")
             }
 
+            Section("Selection Color") {
+                SelectionColorRow()
+            }
+
             Section {
                 DropdownEditor(app: app)
             } header: {
@@ -230,6 +234,7 @@ struct UpdateHeader: View {
                     Label(updater.items.count == 1 ? "Update and Restart" : "Install \(updater.items.count) Updates and Restart",
                           systemImage: "arrow.down.circle.fill")
                         .frame(maxWidth: .infinity)
+                        .readableOnSelection()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

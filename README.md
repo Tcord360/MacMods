@@ -35,6 +35,8 @@ The wrench icon in the menu bar has a submenu per tool, with its quick actions, 
 
 **Settings › General › Menu Bar Dropdown** sets what the dropdown shows: drag modules into the order you want, and switch off the ones you don't want to see there. **Add Group** makes a submenu with a name of your choice; drag modules into it. A hidden module keeps running; to stop one, turn it off in Settings › Modules.
 
+**Settings › General › Selection Color** sets the color of what's selected: a ready-made one, your own, or your Mac's accent color. macOS draws the menu, switches and buttons, and only has 8 colors for them, so another color gives those the closest one. A module reads the exact color from `ModColor` in `Sources/Shared/PluginInterface.swift`.
+
 Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get Settings back.
 
 ### Trackpad Edges

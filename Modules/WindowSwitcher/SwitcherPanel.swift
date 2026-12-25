@@ -109,6 +109,7 @@ private struct WindowTile: View {
     let layout: TileLayout
 
     var body: some View {
+        let color = Color(nsColor: ModColor.selection)
         VStack(spacing: 6) {
             ZStack {
                 if let preview {
@@ -140,9 +141,9 @@ private struct WindowTile: View {
         .padding(.top, 10)
         .frame(width: layout.tileWidth, height: layout.pictureHeight + TileLayout.captionHeight, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(selected ? Color.accentColor.opacity(0.28) : .clear))
+            .fill(selected ? color.opacity(0.28) : .clear))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
+            .strokeBorder(selected ? color : .clear, lineWidth: 2))
         .accessibilityElement()
         .accessibilityLabel(item.title.isEmpty ? item.appName : "\(item.title), \(item.appName)")
         .accessibilityAddTraits(selected ? .isSelected : [])
