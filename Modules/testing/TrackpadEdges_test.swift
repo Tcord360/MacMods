@@ -281,8 +281,11 @@ MainActor.assumeIsolated {
     player.touch([CGPoint(x: 3, y: 30)])
     player.touch([CGPoint(x: 3, y: 40)])
     player.touch([CGPoint(x: 30, y: 45)])
+    let stays = player.recognizer.holdsPointer(player.time)
     player.touch([CGPoint(x: 3, y: 60)])
+    let stillStays = player.recognizer.holdsPointer(player.time)
     player.touch([])
+    Test.check("the pointer waits for the finger to lift after that", stays && stillStays && !player.recognizer.holdsPointer(player.time))
     out = player.take()
     Test.check("leaving the area can stop a slide", out.began == [.volume] && out.last == .slideStopped, "\(out.count)")
     player.settings.stopsOutside = false

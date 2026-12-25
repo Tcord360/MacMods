@@ -257,7 +257,8 @@ final class TrackpadEdges: ObservableObject {
         case .slid(let distance): actions.slide(distance)
         case .strayed(let out): actions.stray(out)
         case .slideEnded: endSlide(finished: true)
-        case .slideStopped: endSlide(finished: false)
+        // The watchdog goes on, because the pointer is held until the finger lifts.
+        case .slideStopped: actions.endSlide(finished: false, settings)
         case .fired(let action): if isOn { actions.perform(action, settings) }
         }
     }
