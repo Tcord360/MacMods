@@ -5,6 +5,7 @@ name: Modules
 on:
   push:
     paths: ['Modules/**', 'Sources/Shared/**', '.github/workflows/modules.yml']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
