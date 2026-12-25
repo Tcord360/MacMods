@@ -100,6 +100,8 @@ struct EdgeRecognizer {
     /// The fingers of the last time.
     private var before: Set<Int32> = []
     private var sequence: Sequence?
+    /// Where the last slide began.
+    private(set) var slidePlace: Place?
     private var tapped = -TimeInterval.infinity
     /// When the fingers of a touch that wasn't a tap were last off.
     private var emptied = -TimeInterval.infinity
@@ -231,6 +233,7 @@ struct EdgeRecognizer {
     }
 
     private mutating func begin(_ touch: Touch, _ edge: Edge) -> [Output] {
+        slidePlace = touch.place
         // Right and up are up, unless it's reversed. The vertical axis runs down.
         let goesUp = !touch.area.slide.kind.goesDown
         let sign = (edge.isHorizontal || !goesUp ? 1.0 : -1.0) * (touch.area.slide.reversed ? -1 : 1)

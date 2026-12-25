@@ -424,6 +424,20 @@ MainActor.assumeIsolated {
     let again = moved.flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: JSONEncoder().encode($0)) }
     Test.check("and then each has its own", again == moved && again?[.left].areas[0].slide.steps == 8 && again?[.right].areas[0].slide.steps == 24)
 
+    // Colors.
+    var colored = settings
+    colored[.left].areas[0].slide.color = SelectionColor("#3366CC")
+    colored.color = .area
+    let reread = (try? JSONEncoder().encode(colored)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
+    Test.check("colors are saved", reread == colored)
+    let leftSlide = colored[.left].areas[0].slide
+    Test.check("an area can have its own", SelectionColor.own(colored.selectionColor(leftSlide, at: .edge(.left, 0))) == SelectionColor("#3366CC"))
+    Test.check("or the color it has in the picture", colored.selectionColor(nil, at: .edge(.left, 0)) == colored.colors[.edge(.left, 0)])
+    UserDefaults.standard.set("purple", forKey: SelectionColor.sharedKey)
+    Test.check("or the same as all of MacMod's", settings.selectionColor(nil, at: .edge(.left, 0)) == .purple)
+    UserDefaults.standard.removeObject(forKey: SelectionColor.sharedKey)
+    Test.check("text on it can be read", Color.yellow.readable == .black && Color.white.readable == .black && Color.indigo.readable == .white && Color.black.readable == .white)
+
     // What a touch looks like in memory.
     var record = [UInt8](repeating: 0, count: 192)
     record.withUnsafeMutableBytes { bytes in
@@ -519,7 +533,7 @@ MainActor.assumeIsolated {
         defer { try? FileManager.default.removeItem(at: Test.out.appendingPathComponent("trackpad-menu.txt")) }
         return ((try? String(contentsOf: Test.out.appendingPathComponent("trackpad-menu.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .newlines)
     }
-    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .menu, options: [option("one"), option("two"), option("three")])
+    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .menu, options: [option("one"), option("two"), option("three")], color: SelectionColor("yellow"))
     finger(CGPoint(x: 60, y: 77))
     Test.wait(0.5)
     Test.screenshot("trackpad-menu")

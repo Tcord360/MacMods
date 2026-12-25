@@ -295,7 +295,8 @@ final class TrackpadEdges: ObservableObject {
         switch output {
         case .slideBegan(let action):
             guard isOn else { return }
-            actions.beginSlide(action, settings)
+            let places = live.withLock { live in live.recognizers.values.compactMap(\.slidePlace) }
+            actions.beginSlide(action, settings, at: places.first { settings[$0].slide == action })
         case .slid(let distance): actions.slide(distance)
         case .strayed(let out): actions.stray(out)
         case .slideEnded: actions.endSlide(finished: true, settings)

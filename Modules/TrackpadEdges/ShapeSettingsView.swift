@@ -47,12 +47,13 @@ struct ShapeSection: View {
 /// A shape as a line. Not a Canvas, because that needs a graphics chip, which virtual Macs don't have.
 struct ShapePicture: View {
     let points: [CGPoint]
+    @Environment(\.selectionColor) private var selectionColor
 
     var body: some View {
         GeometryReader { space in
             let size = min(space.size.width, space.size.height), width = max(2, size / 14)
             ShapeLine(points: points, inset: width)
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                .stroke(selectionColor, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
         }
     }
 }
@@ -89,13 +90,14 @@ private struct SketchLine: Shape {
 private struct DrawingBoard: View {
     @ObservedObject var sketch: LiveDrawing
     let drawn: [CGPoint]
+    @Environment(\.selectionColor) private var selectionColor
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.quaternary.opacity(0.5))
             if !sketch.points.isEmpty {
                 SketchLine(points: sketch.points, pad: sketch.pad)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                    .stroke(selectionColor, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
                     .padding(8)
             } else if drawn.isEmpty {
                 Text("Nothing drawn yet").foregroundStyle(.secondary)

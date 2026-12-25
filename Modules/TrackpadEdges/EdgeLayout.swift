@@ -155,6 +155,9 @@ struct EdgeSettings: Codable, Equatable {
     /// No popup for the play bar and for skipping while the app that plays is in front.
     var hidesForPlayer = false
     var logins = LoginOptions()
+    /// Of what's selected, and whether the bars in the popups have it too.
+    var color = SelectionColor.shared
+    var colorsBars = false
     /// Any slide stops when the finger leaves its strip.
     var stopsOutside = false
     /// In the editor: whether areas snap into place, and whether your finger is shown.
@@ -174,6 +177,8 @@ struct EdgeSettings: Codable, Equatable {
         usesNativePopups = try saved.decodeIfPresent(Bool.self, forKey: .usesNativePopups) ?? false
         hidesForPlayer = try saved.decodeIfPresent(Bool.self, forKey: .hidesForPlayer) ?? false
         logins = try saved.decodeIfPresent(LoginOptions.self, forKey: .logins) ?? LoginOptions()
+        color = try saved.decodeIfPresent(SelectionColor.self, forKey: .color) ?? .shared
+        colorsBars = try saved.decodeIfPresent(Bool.self, forKey: .colorsBars) ?? false
         stopsOutside = try saved.decodeIfPresent(Bool.self, forKey: .stopsOutside) ?? false
         snapsToGrid = try saved.decodeIfPresent(Bool.self, forKey: .snapsToGrid) ?? true
         showsFinger = try saved.decodeIfPresent(Bool.self, forKey: .showsFinger) ?? false
