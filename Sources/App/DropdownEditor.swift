@@ -8,6 +8,7 @@ struct DropdownEditor: View {
     private static let indent: CGFloat = 24
 
     @ObservedObject var app: AppController
+    @ObservedObject private var colors = SelectionColors.shared
 
     private struct Drag {
         let row: DropdownLayout.Row
@@ -87,7 +88,7 @@ struct DropdownEditor: View {
         return HStack(spacing: 10) {
             handle
             Image(systemName: tool?.symbol ?? source?.symbol ?? "puzzlepiece")
-                .foregroundStyle(shown ? Color.accentColor : Color.secondary)
+                .foregroundStyle(shown ? colors.onPage : Color.secondary)
                 .frame(width: 22)
                 .accessibilityHidden(true)
             Text(title).foregroundStyle(shown ? .primary : .secondary)
@@ -127,7 +128,7 @@ struct DropdownEditor: View {
         return HStack(spacing: 10) {
             handle
             Image(systemName: "folder.fill")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(colors.onPage)
                 .frame(width: 22)
                 .accessibilityHidden(true)
             TextField("Group name", text: Binding(

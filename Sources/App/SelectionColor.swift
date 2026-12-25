@@ -33,13 +33,13 @@ enum MacAccent: Int, CaseIterable {
             return
         }
         switch rgb.hueComponent * 360 {
-        case ..<15: self = .red
+        case ..<12: self = .red
         case ..<43: self = .orange
         case ..<68: self = .yellow
         case ..<195: self = .green
         case ..<230: self = .blue
         case ..<305: self = .purple
-        case ..<346: self = .pink
+        case ..<340: self = .pink
         default: self = .red
         }
     }
@@ -100,9 +100,8 @@ final class SelectionColors: ObservableObject {
         if let wanted {
             defaults.set(wanted.rawValue, forKey: "AppleAccentColor")
             defaults.set(wanted.highlight, forKey: "AppleHighlightColor")
-            defaults.set(wanted == .graphite ? 6 : 1, forKey: "AppleAquaColorVariant")
         } else {
-            for key in ["AppleAccentColor", "AppleHighlightColor", "AppleAquaColorVariant"] { defaults.removeObject(forKey: key) }
+            for key in ["AppleAccentColor", "AppleHighlightColor"] { defaults.removeObject(forKey: key) }
         }
         // What System Settings sends as well. Other apps read their own color again, which hasn't changed.
         for name in ["AppleColorPreferencesChangedNotification", "AppleAquaColorVariantChanged"] {
@@ -137,7 +136,7 @@ private struct SelectionTint: ViewModifier {
     @ObservedObject private var colors = SelectionColors.shared
 
     func body(content: Content) -> some View {
-        content.accentColor(colors.tint).tint(colors.tint)
+        content.tint(colors.tint)
     }
 }
 

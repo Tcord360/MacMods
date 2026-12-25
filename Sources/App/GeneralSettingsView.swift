@@ -133,6 +133,7 @@ struct ModulesSettingsView: View {
 private struct ToolRow: View {
     let tool: MacModPlugin
     @ObservedObject var app: AppController
+    @ObservedObject private var colors = SelectionColors.shared
     let tick: Int
 
     var body: some View {
@@ -140,10 +141,10 @@ private struct ToolRow: View {
         HStack(spacing: 12) {
             Image(systemName: tool.symbol)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                .foregroundStyle(on ? colors.onPage : Color.secondary)
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill((on ? Color.accentColor : Color.secondary).opacity(0.14)))
+                    .fill((on ? colors.onPage : Color.secondary).opacity(0.14)))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(tool.title).font(.body.weight(.medium))
