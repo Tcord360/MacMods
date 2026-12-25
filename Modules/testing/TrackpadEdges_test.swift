@@ -702,7 +702,8 @@ MainActor.assumeIsolated {
         }
     }
     for place in full.places { full[place] = EdgeArea(taps: [TapAction(kind: .playPause)]) }
-    let spots = full.places.map { full.iconSpot($0, pad, scale: PadEditor.width / pad.width).insetBy(dx: 2, dy: 2) }
+    let scale: Double = PadEditor.width / pad.width
+    let spots = full.places.map { AreaIcons.box(full[$0], in: full.iconSpot($0, pad, scale: scale)) }
     var clashes: [String] = []
     for a in spots.indices {
         for b in spots.indices where b > a && spots[a].intersects(spots[b]) {
@@ -710,6 +711,22 @@ MainActor.assumeIsolated {
         }
     }
     Test.check("icons next to thin areas don't overlap", spots.count == 28 && clashes.isEmpty, "\(spots.count) areas, \(clashes)")
+    // Also next to a corner, and at any length.
+    var uneven = full
+    var off: [String] = []
+    for cut in stride(from: 0.1, through: 0.9, by: 0.1) {
+        for edge in Edge.allCases {
+            uneven[edge].areas = [full[.edge(.top, 0)], full[.edge(.top, 0)]]
+            uneven[edge].cuts = [cut]
+        }
+        for place in uneven.places where !place.isCorner {
+            let icons = AreaIcons.box(uneven[place], in: uneven.iconSpot(place, pad, scale: scale)), area = uneven.rect(place, pad)
+            guard case .edge(let edge, _) = place else { continue }
+            let apart: Double = edge.isHorizontal ? icons.midX - area.midX * scale : icons.midY - area.midY * scale
+            if abs(apart) > 0.01 { off.append("\(uneven.label(place)) at \(cut): \(apart)") }
+        }
+    }
+    Test.check("icons stay in the middle of their area", off.isEmpty, "\(off)")
     let around = full.places.compactMap { full.colors[$0] }
     var same: [Int] = []
     for index in around.indices where EdgeSettings.isAlike(around[index], around[(index + 1) % around.count]) { same.append(index) }
