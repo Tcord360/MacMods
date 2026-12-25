@@ -27,6 +27,38 @@ final class SoftKeys: LoginKeys {
 
 final class Answer { var text: String?? }
 
+/// Another app with a window to log in: a name, a password and a text. It keeps writing down what's in them.
+@MainActor func runForm(_ focus: String, _ file: URL) -> Never {
+    NSApp.setActivationPolicy(.regular)
+    let menu = NSMenu()
+    menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = NSMenu()
+    menu.items[0].submenu?.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    NSApp.mainMenu = menu
+    let name = NSTextField(frame: CGRect(x: 20, y: 90, width: 260, height: 24))
+    let secret = NSSecureTextField(frame: CGRect(x: 20, y: 50, width: 260, height: 24))
+    let notes = NSTextView(frame: CGRect(x: 20, y: 5, width: 260, height: 40))
+    let window = NSWindow(contentRect: CGRect(x: 200, y: 300, width: 300, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+    window.title = "Log in"
+    for view in [name, secret, notes] { window.contentView?.addSubview(view) }
+    name.nextKeyView = focus == "alone" ? notes : secret
+    if focus == "name" || focus == "alone" { name.stringValue = "old" }
+    NSApp.finishLaunching()
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(focus == "password" ? secret : focus == "notes" ? notes : name)
+    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+        MainActor.assumeIsolated {
+            let typed = [name.currentEditor()?.string ?? name.stringValue, secret.stringValue, notes.string]
+            try? JSONEncoder().encode(typed).write(to: file, options: .atomic)
+        }
+    }
+    NSApp.run()
+    exit(0)
+}
+
+if CommandLine.arguments.count > 3, CommandLine.arguments[1] == "--form" {
+    MainActor.assumeIsolated { runForm(CommandLine.arguments[2], URL(fileURLWithPath: CommandLine.arguments[3])) }
+}
+
 let pad = CGSize(width: 119, height: 80)
 
 /// Plays touches to a recognizer, with a clock of its own.
@@ -479,42 +511,36 @@ MainActor.assumeIsolated {
     let reopened = LoginStore(loginFile, keys)
     Test.check("the order and names are kept", reopened.logins.map(\.name) == ["Steam", "example.com"])
 
-    // Fields of this app itself, which then has to be the one in front.
-    let nameField = NSTextField(frame: CGRect(x: 20, y: 90, width: 260, height: 24))
-    let secretField = NSSecureTextField(frame: CGRect(x: 20, y: 50, width: 260, height: 24))
-    let notes = NSTextView(frame: CGRect(x: 20, y: 5, width: 260, height: 40))
-    let form = NSWindow(contentRect: CGRect(x: 200, y: 300, width: 300, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
-    form.isReleasedWhenClosed = false
-    for view in [nameField, secretField, notes] { form.contentView?.addSubview(view) }
-    nameField.nextKeyView = secretField
-    @MainActor func fill(_ first: NSView, _ options: LoginOptions = LoginOptions()) -> String? {
-        nameField.stringValue = ""
-        secretField.stringValue = ""
-        notes.string = ""
-        NSApp.activate(ignoringOtherApps: true)
-        form.makeKeyAndOrderFront(nil)
-        form.makeFirstResponder(first)
-        Test.wait(0.5)
+    // A window of another app to fill it in.
+    @MainActor func fill(_ focus: String) -> (told: String?, name: String, secret: String, notes: String) {
+        let file = Test.out.appendingPathComponent("trackpad-form.json")
+        try? FileManager.default.removeItem(at: file)
+        let app = Process()
+        app.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        app.arguments = ["--form", focus, file.path]
+        try! app.run()
+        defer { app.terminate() }
+        _ = Test.wait(upTo: 10) { FileManager.default.fileExists(atPath: file.path) }
+        AXUIElementSetAttributeValue(AX.app(app.processIdentifier), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        let isInFront = Test.wait(upTo: 5) { NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier }
+        Test.wait(0.7)
         let answer = Answer()
-        Task { @MainActor in answer.text = .some(await LoginFiller.fill(store.logins[0], from: store, options)) }
+        Task { @MainActor in answer.text = .some(await LoginFiller.fill(store.logins[0], from: store, LoginOptions())) }
         _ = Test.wait(upTo: 12) { answer.text != nil }
-        Test.wait(0.3)
-        return answer.text ?? "no answer"
+        Test.wait(0.5)
+        let typed = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: file))) ?? ["", "", ""]
+        let told = answer.text ?? "no answer"
+        print("Form \(focus), in front: \(isInFront), \(told ?? "filled in"), \(typed)")
+        return (told, typed[0], typed[1], typed[2])
     }
-    NSApp.setActivationPolicy(.regular)
-    var told = fill(nameField)
-    print("In front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing")")
-    Test.check("a login is filled in from the name field", told == nil && nameField.stringValue == "sam" && secretField.stringValue == "Pa$s é1", "\(told ?? "fine"), \(nameField.stringValue), \(secretField.stringValue.count) characters")
-    told = fill(secretField)
-    Test.check("or only the password, from its field", told == nil && nameField.stringValue.isEmpty && secretField.stringValue == "Pa$s é1", told ?? "fine")
-    told = fill(notes)
-    Test.check("and never in a text", told != nil && notes.string.isEmpty && secretField.stringValue.isEmpty, "\(told ?? "fine"), \(notes.string.count) characters")
-    nameField.nextKeyView = notes
-    told = fill(nameField)
-    Test.check("without a password field, the password stays out", told != nil && !(notes.string + nameField.stringValue).contains("Pa$s") && nameField.stringValue.contains("sam"), told ?? "fine")
-    form.orderOut(nil)
-    NSApp.setActivationPolicy(.accessory)
-    Test.wait(0.5)
+    var form = fill("name")
+    Test.check("a login is filled in from the name field", form.told == nil && form.name == "sam" && form.secret == "Pa$s é1")
+    form = fill("password")
+    Test.check("or only the password, from its field", form.told == nil && form.name.isEmpty && form.secret == "Pa$s é1")
+    form = fill("notes")
+    Test.check("and never in a text", form.told != nil && form.notes.isEmpty && form.secret.isEmpty)
+    form = fill("alone")
+    Test.check("without a password field, the password stays out", form.told != nil && form.name == "sam" && !form.notes.contains("Pa"))
 
     edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .logins)
     slide(CGPoint(x: 50, y: 77), CGPoint(x: 58, y: 77))
