@@ -109,8 +109,10 @@ MainActor.assumeIsolated {
         let downloader = AppUpdater()
         downloader.downloadPauses = [0.05, 0.05, 0.05]
         var tries = 0
+        var addresses: Set<URL> = []
         downloader.getFile = { @MainActor request in
             tries += 1
+            Test.check("each try has its own address", addresses.insert(request.url!).inserted)
             let code = tries > misses ? 200 : 404
             return (URL(fileURLWithPath: "/tmp/x.zip"), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
         }
@@ -128,6 +130,26 @@ MainActor.assumeIsolated {
     Test.check("a download that's briefly gone is tried again", late.file != nil && late.tries == 3, "\(late)")
     let gone = download(goneFor: 99)
     Test.check("a download that stays away fails in the end", gone.file == nil && gone.error != nil && gone.tries == 4, "\(gone)")
+
+    // One tool's update fails.
+    let installer = AppUpdater()
+    var installed: [String] = []
+    installer.installTool = { @MainActor module in
+        if module.id == "trackpad" { throw AppUpdateError("No Trackpad Edges.") }
+        installed.append(module.id)
+    }
+    func tool(_ id: String) -> UpdateItem {
+        UpdateItem(kind: .module(ModuleRelease(id: id, name: id, version: "1.0.2", build: 2, api: MacModAPI.version, file: "x.macmod.zip")),
+                   title: id, fromVersion: "1.0.1", toVersion: "1.0.2", fromBuild: 1)
+    }
+    installer.offer([tool("trackpad"), tool("findercut")])
+    var installerDone = false
+    Task { @MainActor in await installer.install(); installerDone = true }
+    _ = Test.wait(upTo: 10) { installerDone }
+    var failure = ""
+    if case .failed(let message) = installer.state { failure = message }
+    Test.check("a tool that fails doesn't hold up the others", installed == ["findercut"] && installer.needsRestart, "\(installed)")
+    Test.check("the failure is still told", failure.contains("No Trackpad Edges."), failure)
 
     // Click an update.
     let app = NSApplication.shared

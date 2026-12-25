@@ -101,6 +101,9 @@ final class AppUpdater: ObservableObject {
         }
     }
 
+    /// Some updates are in place, but another one failed, so MacMod's didn't restart by itself.
+    private(set) var needsRestart = false
+
     var summary: String {
         items.map(\.summary).joined(separator: "\n")
     }
@@ -228,7 +231,8 @@ final class AppUpdater: ObservableObject {
         if case .available = state { await install() }
     }
 
-    /// Installs every available update (tools first, then MacMod's), then restarts.
+    /// Installs every available update (tools first, then MacMod's), then restarts. A tool that
+    /// fails doesn't hold up the others.
     func install() async {
         guard !items.isEmpty else { return }
         let appURL = Bundle.main.bundleURL
@@ -246,16 +250,25 @@ final class AppUpdater: ObservableObject {
         }
 
         AppUpdater.backUpSettings()
-        do {
-            for item in items {
-                if case .module(let module) = item.kind {
-                    state = .working("Updating \(item.title)…")
-                    try await installModule(module)
-                }
+        var problems: [String] = []
+        needsRestart = false
+        for item in items {
+            guard case .module(let module) = item.kind else { continue }
+            state = .working("Updating \(item.title)…")
+            do {
+                try await installTool(module)
+                needsRestart = true
+            } catch {
+                problems.append(error.localizedDescription)
             }
+        }
+        do {
             if let hostItem, case .host = hostItem.kind {
                 state = .working("Updating MacMod's…")
                 try await installHostAndRestart()   // quits the app
+            } else if !problems.isEmpty {
+                let rest = needsRestart ? "\n\nThe other updates are installed and start when MacMod's restarts." : ""
+                state = .failed("Update failed: " + problems.joined(separator: " ") + rest)
             } else {
                 state = .working("Restarting…")
                 AppController.shared.restart()
@@ -273,18 +286,22 @@ final class AppUpdater: ObservableObject {
     /// A release is gone for a few seconds while a new build replaces it, so a file that isn't
     /// there is tried again for a while.
     func download(_ url: String, name: String) async throws -> URL {
-        for pause in downloadPauses {
-            let (file, response) = try await getFile(request(url))
+        var tries = 0
+        while true {
+            // GitHub can keep repeating an old "not found" for minutes, so every try has its own address.
+            let (file, response) = try await getFile(request(url + "?try=\(UUID().uuidString)"))
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if code == 200 { return file }
-            guard code == 404 || code >= 500 else { break }
-            try await Task.sleep(for: .seconds(pause))
+            guard code == 404 || code >= 500, tries < downloadPauses.count else {
+                throw AppUpdateError("The \(name) from GitHub failed (\(code)). Try again in a minute.")
+            }
+            try await Task.sleep(for: .seconds(downloadPauses[tries]))
+            tries += 1
         }
-        let (file, response) = try await getFile(request(url))
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else { throw AppUpdateError("The \(name) from GitHub failed (\(code)). Try again in a minute.") }
-        return file
     }
+
+    /// Puts one tool's update in place.
+    lazy var installTool: (ModuleRelease) async throws -> Void = { [unowned self] in try await self.installModule($0) }
 
     private func installModule(_ module: ModuleRelease) async throws {
         guard let source = ModuleSource.source(module.id) else { return }

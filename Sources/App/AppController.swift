@@ -309,7 +309,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         case .alertFirstButtonReturn:
             Task {
                 await updater.updateNow()
-                showCheckResult()   // only gets here when it didn't restart
+                fromRunLoop { self.showCheckResult() }   // only gets here when it didn't restart
             }
         case .alertThirdButtonReturn:
             // The updates are listed in Settings; open the first one's popup there.
@@ -324,8 +324,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     @objc private func checkForUpdates() {
         Task {
             await updater.check()
-            if case .available = updater.state { showUpdateAlert() } else { showCheckResult() }
+            fromRunLoop { if case .available = self.updater.state { self.showUpdateAlert() } else { self.showCheckResult() } }
         }
+    }
+
+    /// An alert opened from a Task holds up the main queue until it's closed, and with it every tool.
+    private func fromRunLoop(_ show: @escaping @MainActor () -> Void) {
+        RunLoop.main.perform { MainActor.assumeIsolated { show() } }
     }
 
     private func showCheckResult() {
@@ -345,9 +350,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Couldn't update"
+            alert.messageText = updater.needsRestart ? "Couldn't update everything" : "Couldn't update"
             alert.informativeText = message
-            alert.runModal()
+            if updater.needsRestart {
+                alert.addButton(withTitle: "Restart Now")
+                alert.addButton(withTitle: "Later")
+            }
+            if alert.runModal() == .alertFirstButtonReturn, updater.needsRestart { restart() }
         default:
             break
         }
