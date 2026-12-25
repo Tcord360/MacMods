@@ -350,6 +350,20 @@ MainActor.assumeIsolated {
     let shapes = all + [DrawnShape(name: "Wave", drawn: ShapeMatcher.normalized(own))]
     Test.check("a shape of your own", ShapeMatcher.match(own.map { CGPoint(x: 20 + $0.x * 1.3, y: 30 + $0.y * 1.2) }, shapes)?.name == "Wave")
 
+    // The picture of the fingers in Settings.
+    let live = LiveTouches()
+    let one = Contact(id: 1, at: CGPoint(x: 20, y: 20)), two = Contact(id: 2, at: CGPoint(x: 60, y: 20))
+    live.update([one, two], 10)
+    live.update([two], 10.01)
+    Test.check("a finger that's lost for a moment doesn't flicker", live.contacts == [one, two])
+    live.update([Contact(id: 3, at: CGPoint(x: 21, y: 20)), two], 10.02)
+    Test.check("and is there once when it's back", live.contacts.map(\.id) == [2, 3])
+    live.update([two], 10.2)
+    Test.check("a finger that's gone goes", live.contacts == [two])
+    live.update([], 10.21)
+    Test.wait(0.2)
+    Test.check("also the last one", live.contacts.isEmpty)
+
     var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
     for key in ["shapes", "usesNativePopups", "stopsOutside", "logins", "snapsToGrid", "showsFinger"] { old[key] = nil }
     old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0]
@@ -672,6 +686,39 @@ MainActor.assumeIsolated {
     edges.settings.showsFinger = true
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
+    let used = edges.settings.places.filter { !edges.settings[$0].isOff }.compactMap { edges.settings.colors[$0] }
+    Test.check("every area has a color of its own", used.count > 8 && (Set(used).count == used.count || used.count > 12), "\(used.count) areas, \(Set(used).count) colors")
+    edges.settings.setDepth(5, for: .top)
+    Test.draw(tool.makeSettingsController(), "trackpad-settings-thin")
+    // As many areas as there can be, all thin: nothing is drawn through anything else.
+    var full = EdgeSettings()
+    full.cornerSize = 6
+    for edge in Edge.allCases {
+        full[edge].depth = 5
+        while full.canDivide(edge, 0, pad), full[edge].areas.count < edge.maxAreas {
+            let count = full[edge].areas.count + 1
+            full[edge].divide(0)
+            full[edge].cuts = (1..<count).map { Double($0) / Double(count) }
+        }
+    }
+    for place in full.places { full[place] = EdgeArea(taps: [TapAction(kind: .playPause)]) }
+    let spots = full.places.map { full.iconSpot($0, pad, scale: PadEditor.width / pad.width).insetBy(dx: 2, dy: 2) }
+    var clashes: [String] = []
+    for a in spots.indices {
+        for b in spots.indices where b > a && spots[a].intersects(spots[b]) {
+            clashes.append(full.label(full.places[a]) + " + " + full.label(full.places[b]))
+        }
+    }
+    Test.check("icons next to thin areas don't overlap", spots.count == 28 && clashes.isEmpty, "\(spots.count) areas, \(clashes)")
+    let around = full.places.compactMap { full.colors[$0] }
+    var same: [Int] = []
+    for index in around.indices where EdgeSettings.isAlike(around[index], around[(index + 1) % around.count]) { same.append(index) }
+    Test.check("areas next to each other don't look alike", around.count == 28 && same.isEmpty, "\(same)")
+    let before = edges.settings
+    edges.settings = full
+    Test.draw(tool.makeSettingsController(), "trackpad-settings-full")
+    edges.settings = before
+    edges.settings.setDepth(8, for: .top)
     for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0)), ("logins", .edge(.left, 0))] {
         let view = TrackpadSettingsView(edges: edges, selection: place, height: 1700)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")

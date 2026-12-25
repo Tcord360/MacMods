@@ -11,6 +11,7 @@ import SwiftUI
 struct PadEditor: View {
     @ObservedObject var edges: TrackpadEdges
     @Binding var selection: Place
+    @Environment(\.colorScheme) private var scheme
 
     /// The pieces that can be dragged onto an edge.
     enum Piece: CaseIterable, Identifiable {
@@ -109,6 +110,7 @@ struct PadEditor: View {
             ForEach(Edge.allCases) { edge in
                 ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
             }
+            ForEach(edges.settings.places.filter { !fitsIcons($0) }, id: \.self) { floatingIcons($0) }
             if let gridEdge, edges.settings.snapsToGrid { grid(gridEdge) }
             ForEach(Edge.allCases) { side($0) }
             ForEach(Corner.allCases) { inner($0) }
@@ -155,13 +157,14 @@ struct PadEditor: View {
 
     private func zone(_ at: Place) -> some View {
         let area = edges.settings[at]
+        let color = colors[at] ?? .secondary
         let rect = scaled(edges.settings.rect(at, pad)).insetBy(dx: 1, dy: 1)
         let isSelected = selection == at
         let shape = outline(at)
         return place(
-            shape.fill(area.color.opacity(area.isOff ? 0.12 : isSelected ? 0.55 : 0.35))
-                .overlay { AreaIcons(area: area, size: rect.size) }
-                .overlay { shape.strokeBorder(isSelected ? Color.accentColor : area.color.opacity(0.5), lineWidth: isSelected ? 2.5 : 1) }
+            shape.fill(color.opacity(area.isOff ? 0.12 : isSelected ? 0.55 : 0.35))
+                .overlay { if fitsIcons(at) { AreaIcons(area: area, size: rect.size) } }
+                .overlay { shape.strokeBorder(isSelected ? Color.primary : color.opacity(0.6), lineWidth: isSelected ? 2 : 1) }
                 .contentShape(Rectangle())
                 .onTapGesture { selection = at }
                 .contextMenu { menu(at) }
@@ -172,6 +175,24 @@ struct PadEditor: View {
                 .help(edges.settings.label(at)),
             rect)
     }
+
+    /// In an area that's this thin, icons would be too small to read.
+    private func fitsIcons(_ at: Place) -> Bool {
+        switch at {
+        case .corner: return edges.settings.cornerSize >= EdgeSettings.iconDepth
+        case .edge(let edge, _): return edges.settings[edge].depth >= EdgeSettings.iconDepth
+        }
+    }
+
+    /// The icons of a thin area, next to it on the inside and in its color.
+    private func floatingIcons(_ at: Place) -> some View {
+        let spot = edges.settings.iconSpot(at, pad, scale: scale)
+        return place(AreaIcons(area: edges.settings[at], size: spot.size, color: colors[at] ?? .secondary)
+            // On a light window, the colors by themselves are too faint for something this small.
+            .brightness(scheme == .light ? -0.3 : 0), spot).allowsHitTesting(false)
+    }
+
+    private var colors: [Place: Color] { edges.settings.colors }
 
     @ViewBuilder private func menu(_ at: Place) -> some View {
         if case .edge(let edge, let index) = at {
@@ -355,6 +376,7 @@ struct PadEditor: View {
 private struct AreaIcons: View {
     let area: EdgeArea
     let size: CGSize
+    var color = Color.primary
 
     var body: some View {
         let symbols = ([area.slide.kind == .none ? nil : area.slide.kind.symbol] + area.activeTaps.map(\.kind.symbol)).compactMap { $0 }
@@ -368,11 +390,11 @@ private struct AreaIcons: View {
             ForEach(Array(symbols.prefix(room).enumerated()), id: \.offset) { Image(systemName: $0.element) }
         }
         .font(.system(size: icon, weight: .medium))
-        .foregroundStyle(.primary)
+        .foregroundStyle(color)
     }
 }
 
-/// The fingers on the trackpad right now: a fingertip, so it doesn't look like the pointer.
+/// The fingers on the trackpad right now, as circles in the color of the area they're in.
 private struct TouchDots: View {
     @ObservedObject var touches: LiveTouches
     let settings: EdgeSettings
@@ -383,10 +405,10 @@ private struct TouchDots: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(touches.contacts, id: \.id) { contact in
-                let color = settings.place(at: contact.at, pad) == nil ? Color.pink : .green
-                Ellipse().fill(color.opacity(0.35))
-                    .overlay(Ellipse().strokeBorder(color, lineWidth: 2.5))
-                    .frame(width: 28, height: 34)
+                let color = settings.place(at: contact.at, pad).flatMap { settings.colors[$0] } ?? .primary
+                Circle().fill(color.opacity(0.35))
+                    .overlay(Circle().strokeBorder(color, lineWidth: 2.5))
+                    .frame(width: 28, height: 28)
                     .position(x: contact.at.x * scale, y: contact.at.y * scale)
             }
         }
@@ -398,16 +420,119 @@ extension Place {
 }
 
 extension EdgeArea {
-    /// Sliders, option sliders, buttons and areas that are more than one each have their own color.
+    /// The color of what it does.
     var color: Color {
         if isOff { return .secondary }
-        if slide.kind == .none { return .orange }
-        if slide.kind.opensPopup { return .teal }
-        return activeTaps.isEmpty ? .blue : .purple
+        switch slide.kind {
+        case .volume: return .blue
+        case .brightness: return .yellow
+        case .keyboardLight: return .orange
+        case .playBar: return .pink
+        case .menu: return .teal
+        case .clipboard: return .green
+        case .logins: return .indigo
+        case .scroll: return .cyan
+        case .scrollSideways: return .mint
+        case .tabs: return .purple
+        case .desktops: return .red
+        case .zoom, .undo, .arrows, .keys, .script: return .brown
+        case .none: break
+        }
+        let kind = activeTaps[0].kind
+        return TapKind.media.contains(kind) ? .pink : TapKind.system.contains(kind) ? .cyan : .orange
     }
 }
 
 extension EdgeSettings {
+    /// Thinner areas have their icons next to them, in millimeters.
+    static let iconDepth = 6.5
+
+    /// Every area, clockwise from the top left.
+    var places: [Place] {
+        func along(_ edge: Edge) -> [Place] { self[edge].areas.indices.map { Place.edge(edge, $0) } }
+        var places: [Place] = [.corner(.topLeft)]
+        places += along(.top)
+        places.append(.corner(.topRight))
+        places += along(.right)
+        places.append(.corner(.bottomRight))
+        places += along(.bottom).reversed()
+        places.append(.corner(.bottomLeft))
+        places += along(.left).reversed()
+        return places
+    }
+
+    /// Where the icons of a thin area go in a picture at `scale`: past the handle on its inner side.
+    /// The ones in a corner have a square of their own, that the edges next to it stay out of.
+    func iconSpot(_ at: Place, _ pad: CGSize, scale: Double) -> CGRect {
+        let gap = 7.0, size = 24.0, square = 20.0, shortest = 14.0
+        func scaled(_ at: Place) -> CGRect { self.rect(at, pad).applying(CGAffineTransform(scaleX: scale, y: scale)) }
+        func spot(_ corner: Corner) -> CGRect {
+            // Past the edges too, if those go in further.
+            let side: Edge = corner.isLeft ? .left : .right, end: Edge = corner.isTop ? .top : .bottom
+            let across: Double = max(cornerSize, self[side].depth) * scale + gap
+            let down: Double = max(cornerSize, self[end].depth) * scale + gap
+            let x: Double = corner.isLeft ? across : pad.width * scale - across - square
+            let y: Double = corner.isTop ? down : pad.height * scale - down - square
+            return CGRect(x: x, y: y, width: square, height: square)
+        }
+        /// The part of an area between the corners, or its far end if it's next to one and short.
+        func between(_ from: Double, _ to: Double, _ low: Double, _ high: Double) -> (start: Double, length: Double) {
+            let start = max(from, min(low, to - shortest)), end = min(to, max(high, from + shortest))
+            return (start, max(1, end - start))
+        }
+        if case .corner(let corner) = at { return spot(corner) }
+        guard case .edge(let edge, _) = at else { return .zero }
+        let area = scaled(at)
+        switch edge {
+        case .top, .bottom:
+            let (start, length) = between(area.minX, area.maxX, spot(edge == .top ? .topLeft : .bottomLeft).maxX,
+                                          spot(edge == .top ? .topRight : .bottomRight).minX)
+            return CGRect(x: start, y: edge == .top ? area.maxY + gap : area.minY - gap - size, width: length, height: size)
+        case .left, .right:
+            let (start, length) = between(area.minY, area.maxY, spot(edge == .left ? .topLeft : .topRight).maxY,
+                                          spot(edge == .left ? .bottomLeft : .bottomRight).minY)
+            return CGRect(x: edge == .left ? area.maxX + gap : area.minX - gap - size, y: start, width: size, height: length)
+        }
+    }
+
+    /// Colors that are hard to tell apart when they're next to each other.
+    private static let alike: [Set<Color>] = [[.pink, .red], [.teal, .cyan, .mint], [.blue, .indigo]]
+
+    static func isAlike(_ a: Color, _ b: Color) -> Bool {
+        if a == b { return true }
+        return alike.contains { (colors: Set<Color>) -> Bool in colors.contains(a) && colors.contains(b) }
+    }
+
+    /// A color for every area: that of what it does, or another one while that's already taken or
+    /// too much like the one next to it.
+    var colors: [Place: Color] {
+        let all: [Color] = [.blue, .orange, .green, .purple, .yellow, .pink, .teal, .red, .indigo, .mint, .cyan, .brown]
+        let used = places.filter { !self[$0].isOff }
+        var free = all, colors: [Place: Color] = [:]
+        for place in places where self[place].isOff { colors[place] = self[place].color }
+        func suits(_ color: Color, _ index: Int) -> Bool {
+            let after = used[(index + 1) % used.count], before = used[(index + used.count - 1) % used.count]
+            for neighbor in [before, after] {
+                if let taken = colors[neighbor], Self.isAlike(taken, color) { return false }
+            }
+            return true
+        }
+        for (index, place) in used.enumerated() where free.contains(self[place].color) && suits(self[place].color, index) {
+            colors[place] = self[place].color
+            free.removeAll { $0 == self[place].color }
+        }
+        for (index, place) in used.enumerated() where colors[place] == nil {
+            // With more areas than colors, they start over.
+            if free.isEmpty { free = all }
+            var choice: Color? = free.first { suits($0, index) }
+            if choice == nil, used.count > all.count { choice = all.first { suits($0, index) } }
+            let color: Color = choice ?? free[0]
+            colors[place] = color
+            free.removeAll { $0 == color }
+        }
+        return colors
+    }
+
     func label(_ place: Place) -> String {
         switch place {
         case .corner(let corner): return corner.label

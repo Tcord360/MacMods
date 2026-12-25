@@ -9,6 +9,32 @@ import os
 @MainActor
 final class LiveTouches: ObservableObject {
     @Published var contacts: [Contact] = []
+    /// When each finger was last on it.
+    private var seen: [Int32: TimeInterval] = [:]
+    /// The trackpad loses a finger for a frame or two now and then, mostly with several on it. A
+    /// finger stays in the picture this long, so it doesn't flicker.
+    private static let linger = 0.1
+
+    func update(_ now: [Contact], _ time: TimeInterval) {
+        for contact in now { seen[contact.id] = time }
+        // One that's back under a new number replaces the old one.
+        let lost = contacts.filter { old in
+            !now.contains { $0.id == old.id || hypot($0.at.x - old.at.x, $0.at.y - old.at.y) < 8 } && time - (seen[old.id] ?? 0) < Self.linger
+        }
+        let all = (now + lost).sorted { $0.id < $1.id }
+        if all != contacts { contacts = all }
+        seen = seen.filter { id, _ in all.contains { $0.id == id } }
+        // The last fingers send nothing more after they're off.
+        if now.isEmpty, !lost.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.linger) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.seen.values.contains(where: { $0 > time }) else { return }
+                    self.contacts = []
+                    self.seen = [:]
+                }
+            }
+        }
+    }
 }
 
 @MainActor
@@ -138,7 +164,7 @@ final class TrackpadEdges: ObservableObject {
             live.recognizers[pad] = recognizer
             return (outputs, live.showsTouches, recognizer.deadline, step, live.pointer)
         }
-        if shows { DispatchQueue.main.async { MainActor.assumeIsolated { self.touches.contacts = contacts } } }
+        if shows { DispatchQueue.main.async { MainActor.assumeIsolated { self.touches.update(contacts, time) } } }
         deliver(outputs)
         if case .finished(let points) = step {
             DispatchQueue.main.async { MainActor.assumeIsolated { self.drew(points, from: start) } }
