@@ -32,6 +32,9 @@ int main(int argc,char**argv){@autoreleasepool{
    ((void(*)(id,SEL,CGColorRef))objc_msgSend)(o,@selector(setOtherIconTintColor:),q); ((void(*)(id,SEL,unsigned))objc_msgSend)(o,@selector(setIconTintColorName:),atoi(argv[2])); }
   ((void(*)(id,SEL))objc_msgSend)(o,@selector(save)); puts("saved");
   [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.5]]; return 0; }
+ if([mode isEqual:@"icon"]){ NSImage*i=[NSWorkspace.sharedWorkspace iconForFile:@(argv[2])]; NSBitmapImageRep*r=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:NULL pixelsWide:128 pixelsHigh:128 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+  [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:r]]; [i drawInRect:NSMakeRect(0,0,128,128)]; [NSGraphicsContext.currentContext flushGraphics];
+  printf("icon middle %s\n",rgb([r colorAtX:64 y:80]).UTF8String); return 0; }
  if([mode isEqual:@"watch"]){
   [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
   NSWindow*w=[[NSWindow alloc]initWithContentRect:NSMakeRect(20,60,360,220) styleMask:1 backing:2 defer:NO]; w.title=@"watch";
