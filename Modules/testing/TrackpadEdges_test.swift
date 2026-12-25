@@ -39,8 +39,9 @@ final class Answer { var text: String?? }
     let notes = NSTextView(frame: CGRect(x: 20, y: 5, width: 260, height: 40))
     let window = NSWindow(contentRect: CGRect(x: 200, y: 300, width: 300, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
     window.title = "Log in"
-    for view in [name, secret, notes] { window.contentView?.addSubview(view) }
-    name.nextKeyView = focus == "alone" ? notes : secret
+    let views: [NSView] = focus == "alone" ? [name, notes] : [name, secret, notes]
+    for view in views { window.contentView?.addSubview(view) }
+    name.nextKeyView = focus == "alone" ? nil : secret
     if focus == "name" || focus == "alone" { name.stringValue = "old" }
     NSApp.finishLaunching()
     window.makeKeyAndOrderFront(nil)
