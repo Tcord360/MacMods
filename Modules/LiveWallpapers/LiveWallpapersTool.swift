@@ -55,21 +55,49 @@ final class LiveWallpapersTool: NSObject, MacModPlugin {
         guard !library.items.isEmpty else { return }
         let submenu = NSMenu()
         for item in library.items {
-            let entry = ModMenu.item(item.name, target: self, action: #selector(choose(_:)))
-            entry.representedObject = item.id
-            entry.state = library.choices.everywhere == item.id ? .on : .off
+            let places = NSMenu()
+            for place in Place.allCases where item.isVideo || place == .desktop {
+                if place != .desktop, !LockScreenVideo.isSupported { continue }
+                let entry = ModMenu.item(place.title, target: self, action: #selector(choose(_:)))
+                entry.representedObject = [item.id, place.rawValue]
+                switch place {
+                case .desktop: entry.state = library.choices.isOnDesktop(item.id) ? .on : .off
+                case .lockScreen: entry.state = library.choices.lockScreen == item.id ? .on : .off
+                case .both: break
+                }
+                places.addItem(entry)
+            }
+            let entry = NSMenuItem(title: item.name, action: nil, keyEquivalent: "")
+            entry.submenu = places
             submenu.addItem(entry)
         }
-        let parent = NSMenuItem(title: "Desktop Wallpaper", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: "Set Wallpaper", action: nil, keyEquivalent: "")
         parent.submenu = submenu
         menu.addItem(parent)
     }
 
     @objc private func togglePause() { engine.pausedByHand.toggle() }
-    @objc private func choose(_ sender: NSMenuItem) { library.choices.everywhere = sender.representedObject as? String }
+    @objc private func choose(_ sender: NSMenuItem) {
+        guard let what = sender.representedObject as? [String], what.count == 2,
+              let item = library.item(what[0]), let place = Place(rawValue: what[1]) else { return }
+        lockScreen.set(item, as: place)
+    }
 
     func makeSettingsController() -> NSViewController {
         NSHostingController(rootView: WallpaperSettingsView(library: library, engine: engine, lockScreen: lockScreen))
+    }
+}
+
+/// Where a wallpaper goes.
+enum Place: String, CaseIterable {
+    case desktop, lockScreen, both
+
+    var title: String {
+        switch self {
+        case .desktop: return "Desktop"
+        case .lockScreen: return "Lock Screen"
+        case .both: return "Both"
+        }
     }
 }
 
@@ -80,6 +108,7 @@ final class LockScreen: ObservableObject {
     let video: LockScreenVideo
     @Published private(set) var progress: Double?
     @Published private(set) var problem: String?
+    @Published private(set) var isChoosing = false
     /// The video that's in macOS's catalog now.
     private var installed: String? {
         didSet { store?.set(installed, forKey: "lockScreenInstalled") }
@@ -98,6 +127,22 @@ final class LockScreen: ObservableObject {
         if !video.isInstalled { installed = nil }
         if let item = library.item(installed) { video.refresh(name: item.name) }
         sync()
+    }
+
+    /// Puts a wallpaper on the desktop, the lock screen or both. Pictures only go on the desktop.
+    func set(_ item: WallpaperItem, as place: Place) {
+        if place != .lockScreen { library.choices.setDesktop(item.id) }
+        guard place != .desktop, item.isVideo, LockScreenVideo.isSupported else { return }
+        if library.choices.lockScreen == item.id, installed == item.id, !isChoosing, progress == nil {
+            // It's ready, but another wallpaper was chosen in System Settings since.
+            isChoosing = true
+            Task {
+                await video.choose()
+                isChoosing = false
+            }
+        } else {
+            library.choices.lockScreen = item.id
+        }
     }
 
     func sync() {
@@ -136,6 +181,7 @@ struct WallpaperSettingsView: View {
         Form {
             Section {
                 gallery
+                if let item = library.item(library.selected) { actions(item) }
                 if let adding = library.adding {
                     ProgressView(value: adding.progress) { Text("Preparing \(adding.name)…") }
                 }
@@ -147,11 +193,11 @@ struct WallpaperSettingsView: View {
                     Button("Add…", action: pick).disabled(library.adding != nil)
                 }
             } footer: {
-                SectionNote("Add videos or pictures here, or drop them on this list. MacMod's keeps its own copies, with a light one of each video for the desktop. Videos play without sound.")
+                SectionNote("Click a wallpaper to choose where it goes. Add videos or pictures with the button, or drop them on this list. MacMod's keeps its own copies.")
             }
 
-            desktops
-            lock
+            inUse
+            if NSScreen.screens.count > 1 || Spaces.all().count > 1 { perDesktop }
 
             Section {
                 Toggle("Pause on battery", isOn: $library.pauseOnBattery)
@@ -199,38 +245,100 @@ struct WallpaperSettingsView: View {
             Text("No wallpapers yet").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 12) {
-                ForEach(library.items) { WallpaperCard(item: $0, picture: library.thumbnail(of: $0), remove: library.remove) }
+                ForEach(library.items) { item in
+                    WallpaperCard(item: item, picture: library.thumbnail(of: item), isSelected: library.selected == item.id,
+                                  isOnDesktop: library.choices.isOnDesktop(item.id), isOnLockScreen: library.choices.lockScreen == item.id,
+                                  select: { library.selected = item.id }, remove: library.remove)
+                        .contextMenu {
+                            ForEach(places(for: item), id: \.self) { place in Button("Set as \(place.title)") { lockScreen.set(item, as: place) } }
+                        }
+                }
             }
             .padding(.vertical, 4)
         }
     }
 
-    // MARK: Desktop
+    /// The selected wallpaper, and where it can go.
+    private func actions(_ item: WallpaperItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Set “\(item.name)” as").lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 12)
+                ForEach(places(for: item), id: \.self) { place in
+                    Button(place.title) { lockScreen.set(item, as: place) }
+                        .disabled(place != .desktop && isBusy)
+                }
+            }
+            if !item.isVideo, LockScreenVideo.isSupported {
+                Text("Only videos can go on the lock screen from here.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
 
-    @ViewBuilder private var desktops: some View {
-        let screens = NSScreen.screens
-        let spaces = Spaces.all()
+    private func places(for item: WallpaperItem) -> [Place] { item.isVideo && LockScreenVideo.isSupported ? Place.allCases : [.desktop] }
+    private var isBusy: Bool { lockScreen.progress != nil || lockScreen.isChoosing }
+
+    // MARK: What's in use
+
+    private var inUse: some View {
         Section {
-            Picker("All desktops", selection: $library.choices.everywhere) {
-                Text("From System Settings").tag(String?.none)
-                choices
-            }
-            if screens.count > 1 {
-                ForEach(screens, id: \.uuid) { screen in
-                    exception(screen.localizedName, $library.choices.displays[screen.uuid])
+            LabeledContent("Desktop") {
+                HStack {
+                    Text(desktopName)
+                    if library.choices.hasDesktop { Button("Remove") { library.choices.setDesktop(nil) } }
                 }
             }
-            if spaces.count > 1 {
-                ForEach(spaces, id: \.id) { space in
-                    exception(name(of: space, screens), $library.choices.spaces[space.key])
+            if LockScreenVideo.isSupported {
+                LabeledContent("Lock screen") {
+                    HStack {
+                        Text(library.item(library.choices.lockScreen)?.name ?? "From System Settings")
+                        if library.choices.lockScreen != nil { Button("Remove") { library.choices.lockScreen = nil }.disabled(isBusy) }
+                    }
                 }
+                if let progress = lockScreen.progress, progress < 1 {
+                    ProgressView(value: progress) { Text("Preparing the lock screen…") }
+                } else if isBusy {
+                    HStack { ProgressView().controlSize(.small); Text("Setting the lock screen…") }
+                } else if let problem = lockScreen.problem {
+                    warning(problem)
+                } else if library.choices.lockScreen != nil {
+                    TimelineView(.periodic(from: .now, by: 2)) { _ in chosen }
+                }
+            } else {
+                Text("A video on the lock screen needs macOS 27 or later.").foregroundStyle(.secondary)
             }
         } header: {
-            Text("Desktop")
+            Text("In use")
         } footer: {
-            SectionNote(spaces.count > 1
-                ? "Desktops have the numbers they have in Mission Control."
-                : "Add more desktops in Mission Control to give each one its own wallpaper.")
+            if LockScreenVideo.isSupported {
+                SectionNote("macOS plays the lock screen's video itself, as its own wallpaper. A desktop without a wallpaper from here shows a still of it. Apple doesn't officially support this, so a macOS update can stop it from working.")
+            }
+        }
+    }
+
+    private var desktopName: String {
+        if !library.choices.displays.isEmpty || !library.choices.spaces.isEmpty { return "Different ones" }
+        return library.item(library.choices.everywhere)?.name ?? "From System Settings"
+    }
+
+    // MARK: Different ones
+
+    private var perDesktop: some View {
+        let screens = NSScreen.screens
+        let spaces = Spaces.all()
+        return Section {
+            DisclosureGroup("A different one for each desktop") {
+                if screens.count > 1 {
+                    ForEach(screens, id: \.uuid) { screen in
+                        exception(screen.localizedName, $library.choices.displays[screen.uuid])
+                    }
+                }
+                if spaces.count > 1 {
+                    ForEach(spaces, id: \.id) { space in
+                        exception(name(of: space, screens), $library.choices.spaces[space.key])
+                    }
+                }
+            }
         }
     }
 
@@ -241,51 +349,19 @@ struct WallpaperSettingsView: View {
 
     private func exception(_ title: String, _ choice: Binding<String?>) -> some View {
         Picker(title, selection: choice) {
-            Text("Same as above").tag(String?.none)
+            Text("Same as the others").tag(String?.none)
             Text("From System Settings").tag(String?.some(WallpaperChoices.system))
-            choices
+            ForEach(library.items) { Text($0.name).tag(String?.some($0.id)) }
         }
     }
 
-    private var choices: some View {
-        ForEach(library.items) { Text($0.name).tag(String?.some($0.id)) }
-    }
-
-    // MARK: Lock screen
-
-    @ViewBuilder private var lock: some View {
-        Section {
-            if LockScreenVideo.isSupported {
-                Picker("Video", selection: $library.choices.lockScreen) {
-                    Text("From System Settings").tag(String?.none)
-                    ForEach(library.items.filter(\.isVideo)) { Text($0.name).tag(String?.some($0.id)) }
-                }
-                .disabled(lockScreen.progress != nil)
-                if let progress = lockScreen.progress {
-                    ProgressView(value: progress) { Text("Preparing the lock screen…") }
-                } else if let problem = lockScreen.problem {
-                    warning(problem)
-                } else if library.choices.lockScreen != nil {
-                    TimelineView(.periodic(from: .now, by: 2)) { _ in chosen }
-                }
-            } else {
-                Text("A video on the lock screen needs macOS 27 or later.").foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Lock screen")
-        } footer: {
-            if LockScreenVideo.isSupported {
-                SectionNote("macOS plays this video itself, as one of its own moving wallpapers, so it's also what you see on a desktop set to “From System Settings”. Apple doesn't officially support this, so a macOS update can stop it from working.")
-            }
-        }
-    }
 
     @ViewBuilder private var chosen: some View {
         if lockScreen.video.isChosen {
             Label("On your lock screen", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         } else {
             HStack {
-                warning("One more step: choose it under MacMod's in System Settings › Wallpaper. You only do this once.")
+                warning("macOS uses another wallpaper now. Click Lock Screen again, or choose this one under MacMod's in System Settings › Wallpaper.")
                 Spacer()
                 Button("Open…") { LockScreenVideo.openSystemSettings() }
             }
@@ -296,6 +372,10 @@ struct WallpaperSettingsView: View {
 private struct WallpaperCard: View {
     let item: WallpaperItem
     let picture: URL
+    let isSelected: Bool
+    let isOnDesktop: Bool
+    let isOnLockScreen: Bool
+    let select: () -> Void
     let remove: (WallpaperItem) -> Void
     @State private var asks = false
 
@@ -305,9 +385,15 @@ private struct WallpaperCard: View {
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .overlay { if let image = NSImage(contentsOf: picture) { Image(nsImage: image).resizable().scaledToFill() } }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor, lineWidth: isSelected ? 3 : 0)
+                }
                 .overlay(alignment: .bottomLeading) {
                     if item.isVideo { Image(systemName: "play.circle.fill").foregroundStyle(.white).shadow(radius: 2).padding(6) }
                 }
+                .overlay(alignment: .bottomTrailing) { badges }
+                .contentShape(Rectangle())
+                .onTapGesture(perform: select)
                 .overlay(alignment: .topTrailing) {
                     Button { asks = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white, .black.opacity(0.5)) }
                         .buttonStyle(.plain)
@@ -316,10 +402,28 @@ private struct WallpaperCard: View {
                 }
             Text(item.name).font(.caption).lineLimit(1).truncationMode(.middle)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Select", select)
         .confirmationDialog("Remove \(item.name)?", isPresented: $asks) {
             Button("Remove", role: .destructive) { remove(item) }
         } message: {
             Text("This removes MacMod's copy. Your own file stays where it is.")
+        }
+    }
+
+    /// Where it is now.
+    @ViewBuilder private var badges: some View {
+        if isOnDesktop || isOnLockScreen {
+            HStack(spacing: 4) {
+                if isOnDesktop { Image(systemName: "desktopcomputer").accessibilityLabel("On the desktop") }
+                if isOnLockScreen { Image(systemName: "lock.fill").accessibilityLabel("On the lock screen") }
+            }
+            .font(.caption)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(.black.opacity(0.55), in: Capsule())
+            .padding(6)
         }
     }
 }

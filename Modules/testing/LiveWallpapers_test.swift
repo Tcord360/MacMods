@@ -115,7 +115,11 @@ MainActor.assumeIsolated {
     // On the desktop.
     _ = Test.script("tell application \"System Events\" to set visible of every process whose visible is true and name is not \"Finder\" to false")
     _ = Test.script("tell application \"Finder\" to close every window")
-    Test.check("the first one went on the desktop", library.choices.everywhere == r.id)
+    Test.check("nothing is set by adding", library.choices.everywhere == nil && library.selected == library.items.last?.id)
+    library.selected = r.id
+    library.choices.spaces["some-other-desktop"] = b.id
+    tool.lockScreen.set(r, as: .desktop)
+    Test.check("one click puts it on every desktop", library.choices.everywhere == r.id && library.choices.spaces.isEmpty && library.choices.lockScreen == nil)
     Test.check("it plays", Test.wait(upTo: 8) { tool.engine.isPlaying(r.id) }, "\(tool.engine.paused.map(\.label) ?? "not paused")")
     Test.wait(1.5)
     Test.check("and you see it", seen() == "red", seen())
@@ -220,9 +224,36 @@ MainActor.assumeIsolated {
         print("skip: no second Space here")
     }
 
+    // The wallpaper choice macOS reads, from a file as macOS 15 makes it.
+    do {
+        let before: [String: Any] = [
+            "AllSpacesAndDisplays": ["Type": "idle"], "SystemDefault": ["Type": "individual"], "Future": "kept",
+            "Displays": ["some-display": ["Type": "individual"]], "Spaces": ["some-space": ["Default": ["Type": "individual"]]],
+        ]
+        let data = try! PropertyListSerialization.data(fromPropertyList: before, format: .binary, options: 0)
+        let after = (try? PropertyListSerialization.propertyList(from: LockScreenVideo.choosing(in: data), format: nil)) as? [String: Any]
+        let linked = (after?["AllSpacesAndDisplays"] as? [String: Any])?["Linked"] as? [String: Any]
+        let choice = ((linked?["Content"] as? [String: Any])?["Choices"] as? [[String: Any]])?.first
+        let settings = (choice?["Configuration"] as? Data).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: String]
+        Test.check("the lock screen video is chosen for every desktop", settings == ["assetID": LockScreenVideo.assetID]
+                   && (after?["Displays"] as? [String: Any])?.isEmpty == true && (after?["Spaces"] as? [String: Any])?.isEmpty == true)
+        Test.check("and the rest of the file stays", after?["Future"] as? String == "kept")
+        Test.check("a file that isn't what it should be is left alone", (try? LockScreenVideo.choosing(in: Data("nonsense".utf8))) == nil)
+        let store = system.appendingPathComponent("Store/Index.plist")
+        try! fm.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! data.write(to: store)
+        try! fm.createDirectory(at: system.appendingPathComponent("aerials/macmods"), withIntermediateDirectories: true)
+        run(10) { @MainActor in await lockVideo.choose() }
+        Test.check("choosing it writes that", lockVideo.isChosen)
+        run(10) { @MainActor in await lockVideo.choose() }
+        try! Data("{}".utf8).write(to: system.appendingPathComponent("aerials/macmods/entries.json"))
+        lockVideo.remove()
+        Test.check("taking it off puts the earlier wallpaper back", !lockVideo.isChosen && (try? Data(contentsOf: store)) == data)
+    }
+
     // The lock screen's catalog.
     run(120) { @MainActor in
-        library.choices.lockScreen = r.id
+        library.choices.lockScreen = r.id   // as the button does on macOS 27
         while tool.lockScreen.progress != nil { try? await Task.sleep(nanoseconds: 100_000_000) }
     }
     let video = system.appendingPathComponent("aerials/videos/\(LockScreenVideo.assetID).mov")
@@ -246,7 +277,7 @@ MainActor.assumeIsolated {
         Test.check("the catalog has Apple's and ours", ids == ["apple-1", LockScreenVideo.assetID], "\(ids)")
         Test.check("macOS is pointed at it", lockVideo.setting("AerialManifestLocalPathOverride") as? String == ours.path)
         Test.check("Apple's catalog is as it was", (try? String(contentsOf: apple, encoding: .utf8))?.contains(LockScreenVideo.assetID) == false)
-        Test.check("not chosen in System Settings yet", !lockVideo.isChosen)
+        Test.check("it's chosen, without System Settings", lockVideo.isChosen)
         /// Where macOS thinks it downloaded the video. Another address than the catalog's makes it try again.
         func source() -> String? {
             var bytes = [UInt8](repeating: 0, count: 4096)

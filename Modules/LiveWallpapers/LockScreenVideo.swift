@@ -50,11 +50,15 @@ final class LockScreenVideo {
 
     var isInstalled: Bool { setting(Self.pathKey) as? String == ourCatalog.path && FileManager.default.fileExists(atPath: video.path) }
 
+    /// Which wallpaper is chosen in System Settings, for every desktop.
+    private var chosenWallpapers: URL { root.appendingPathComponent("Store/Index.plist") }
+    /// What was chosen before the video, to put it back.
+    private var earlierWallpapers: URL { root.appendingPathComponent("aerials/macmods/earlier.plist") }
+
     /// Whether the video is the wallpaper in System Settings, which is what puts it on the lock screen.
-    var isChosen: Bool {
-        guard let store = try? Data(contentsOf: root.appendingPathComponent("Store/Index.plist")) else { return false }
-        return store.range(of: Data(Self.assetID.utf8)) != nil
-    }
+    var isChosen: Bool { isVideo(in: try? Data(contentsOf: chosenWallpapers)) }
+
+    private func isVideo(in store: Data?) -> Bool { store?.range(of: Data(Self.assetID.utf8)) != nil }
 
     func install(_ original: URL, name: String, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         _ = try readAppleCatalog()   // before a long conversion
@@ -70,15 +74,64 @@ final class LockScreenVideo {
         try? fm.removeItem(at: rowThumbnail)
         markAsDownloaded()
         try use(makeCatalog(name: name))
-        restartAgent()
+        // Another video under the same id is chosen already.
+        if isChosen { restartAgent() } else { await choose() }
     }
 
+    /// Chooses the video as the wallpaper, as a click in System Settings does. When macOS doesn't take
+    /// it, everything is as it was, and choosing it by hand is left.
+    func choose() async {
+        let fm = FileManager.default
+        let earlier = try? Data(contentsOf: chosenWallpapers)
+        do {
+            let new = try Self.choosing(in: earlier)
+            if let earlier, !isVideo(in: earlier) { try earlier.write(to: earlierWallpapers, options: .atomic) }
+            try fm.createDirectory(at: chosenWallpapers.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try new.write(to: chosenWallpapers, options: .atomic)
+        } catch {
+            NSLog("MacMod's: choosing the lock screen video: \(error)")
+            restartAgent()
+            return
+        }
+        restartAgent()
+        guard restartsAgent else { return }
+        // macOS writes the file again with what it made of it.
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        if !isChosen, let earlier {
+            NSLog("MacMod's: macOS didn't take the lock screen video as wallpaper")
+            try? earlier.write(to: chosenWallpapers, options: .atomic)
+            restartAgent()
+        }
+    }
+
+    /// The file with the chosen wallpapers, with the video on every desktop and so on the lock screen.
+    static func choosing(in store: Data?) throws -> Data {
+        var all = try store.map { try PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] ?? [:] } ?? [:]
+        let video: [String: Any] = [
+            "Provider": "com.apple.wallpaper.choice.aerials",
+            "Files": [Any](),
+            "Configuration": try PropertyListSerialization.data(fromPropertyList: ["assetID": assetID], format: .binary, options: 0),
+        ]
+        let content: [String: Any] = ["Choices": [video], "Shuffle": "$null", "EncodedOptionValues": "$null"]
+        // "Linked": the same for the desktop and the screen saver.
+        let choice: [String: Any] = ["Type": "linked", "Linked": ["Content": content, "LastSet": Date(), "LastUse": Date()] as [String: Any]]
+        all["AllSpacesAndDisplays"] = choice
+        all["SystemDefault"] = choice
+        all["Displays"] = [String: Any]()
+        all["Spaces"] = [String: Any]()
+        return try PropertyListSerialization.data(fromPropertyList: all, format: .binary, options: 0)
+    }
+
+    /// Takes the video off, and puts back the wallpaper from before it.
     func remove() {
         guard isInstalled || FileManager.default.fileExists(atPath: ourCatalog.path) else { return }
         // Someone else's catalog may have taken over since.
         if setting(Self.pathKey) as? String == ourCatalog.path {
             set(Self.pathKey, nil)
             set(Self.forceKey, nil)
+        }
+        if isChosen, let earlier = try? Data(contentsOf: earlierWallpapers) {
+            try? earlier.write(to: chosenWallpapers, options: .atomic)
         }
         for file in [ourCatalog.deletingLastPathComponent(), video, thumbnail, rowThumbnail] { try? FileManager.default.removeItem(at: file) }
         restartAgent()

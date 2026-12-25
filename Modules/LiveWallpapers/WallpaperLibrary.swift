@@ -30,6 +30,16 @@ struct WallpaperChoices: Codable, Equatable {
         return choice == Self.system ? nil : choice
     }
 
+    /// Every desktop, also the ones that had their own.
+    mutating func setDesktop(_ id: String?) {
+        everywhere = id
+        displays = [:]
+        spaces = [:]
+    }
+
+    var hasDesktop: Bool { ([everywhere] + displays.values.map { $0 } + spaces.values.map { $0 }).contains { $0 != nil && $0 != Self.system } }
+    func isOnDesktop(_ id: String) -> Bool { everywhere == id || displays.values.contains(id) || spaces.values.contains(id) }
+
     mutating func forget(_ id: String) {
         if everywhere == id { everywhere = nil }
         displays = displays.filter { $0.value != id }
@@ -49,6 +59,8 @@ final class WallpaperLibrary: ObservableObject {
     /// What's being added right now, from 0 to 1.
     @Published private(set) var adding: (name: String, progress: Double)?
     @Published var problem: String?
+    /// The one the buttons in Settings are about.
+    @Published var selected: String?
 
     var onChange: (() -> Void)?
 
@@ -86,7 +98,7 @@ final class WallpaperLibrary: ObservableObject {
 
     // MARK: Adding and removing
 
-    /// Adds files one after the other. The first one goes on the desktop if there's nothing there yet.
+    /// Adds files one after the other. The last one is selected, to say where it goes.
     func add(_ urls: [URL]) async {
         guard adding == nil else { return }
         problem = nil
@@ -96,7 +108,7 @@ final class WallpaperLibrary: ObservableObject {
                 let item = try await copyIn(url)
                 items.append(item)
                 save()
-                if choices.everywhere == nil, choices.displays.isEmpty, choices.spaces.isEmpty { choices.everywhere = item.id }
+                selected = item.id
             } catch {
                 problem = "\(url.lastPathComponent) couldn't be added: \(error.localizedDescription)"
             }
@@ -145,6 +157,7 @@ final class WallpaperLibrary: ObservableObject {
 
     func remove(_ item: WallpaperItem) {
         items.removeAll { $0.id == item.id }
+        if selected == item.id { selected = nil }
         choices.forget(item.id)
         save()
         onChange?()
