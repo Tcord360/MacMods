@@ -11,6 +11,7 @@ final class ActionRunner {
     let clips = ClipHistory()
     private let logins: LoginStore
     private let list = ListPanel()
+    private let clipRow = ClipPanel()
     private var showsOnScreen = true
     private var loginOptions = LoginOptions()
     private var usesNativePopups = false
@@ -80,13 +81,13 @@ final class ActionRunner {
             }
             slide = .popup(position: 0, hasStrayed: false)
             hud.hide()
-            list.show(clips.clips.map(\.item), goesUp: true)
+            clipRow.show(clips.clips, reversed: action.reversed)
             click(sliding: true)
         case .logins:
             guard !logins.logins.isEmpty else { return show(action.kind.symbol, "Add your logins in Settings first") }
             slide = .popup(position: 0, hasStrayed: false)
             hud.hide()
-            list.show(logins.logins.map(\.item), goesUp: false)
+            list.show(logins.logins.map(\.item))
             click(sliding: true)
         case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
         case .brightness: beginLevel(DisplayLevel(), .brightnessUp, .brightnessDown)
@@ -196,7 +197,11 @@ final class ActionRunner {
     }
 
     private func choose(_ index: Int?) {
-        if action.kind == .menu { menu.choose(index) } else { list.choose(index) }
+        switch action.kind {
+        case .menu: menu.choose(index)
+        case .clipboard: clipRow.choose(index)
+        default: list.choose(index)
+        }
     }
 
     /// `finished`: the finger let go, and it wasn't cut short by something else.
@@ -209,6 +214,7 @@ final class ActionRunner {
         if case .popup(let position, let hasStrayed) = slide {
             menu.hide()
             list.hide()
+            clipRow.hide()
             let index = Int(position.rounded())
             if finished, !hasStrayed {
                 if action.kind == .menu {

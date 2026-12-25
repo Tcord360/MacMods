@@ -111,7 +111,3 @@ final class ClipHistory {
         return Clip(items: items, title: first[.pdf] != nil ? "PDF" : "Formatted text", symbol: "doc.richtext")
     }
 }
-
-extension Clip {
-    var item: ListItem { ListItem(id: id, title: title, symbol: symbol, image: image) }
-}

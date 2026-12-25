@@ -497,6 +497,27 @@ MainActor.assumeIsolated {
     Test.check("and can be put back", board.string(forType: .string) == "two" && history.clips.map(\.title) == ["two", "one", "three"])
     for number in 1...20 { copy("\(number)") }
     Test.check("only the last few are kept", history.clips.count == ClipHistory.max && history.clips[0].title == "20")
+    let row = ClipPanel()
+    let screen = NSScreen.main!.visibleFrame
+    /// The size of the popup without its window.
+    @MainActor func popupSize(_ clips: [Clip]) -> CGSize {
+        NSHostingView(rootView: ClipPopup(clips: clips, reversed: false, width: ClipPopup.width(clips.count, in: screen.width), chosen: 0)).fittingSize
+    }
+    let long = "A long text that you copied, that needs all four of the lines there are"
+    for word in [long, "https://github.com/Tcord360/MacMods"] { copy(word) }
+    // First with only one, because the same window has to grow for the rest.
+    for count in [1, 4, ClipHistory.max] {
+        let clips = Array(history.clips.prefix(count)), size = popupSize(clips)
+        row.show(clips, reversed: false)
+        Test.wait(0.4)
+        let frame = row.frame ?? .zero
+        Test.check("\(count) copied things fit on the screen", screen.contains(frame) && abs(frame.width - size.width) < 1 && abs(frame.height - size.height) < 1,
+                   "\(frame), needs \(size), on \(screen)")
+    }
+    Test.screenshot("trackpad-clipboard-full")
+    Test.check("they're next to each other", popupSize(history.clips).height < 130 && popupSize(history.clips).width > 3 * popupSize(history.clips).height)
+    Test.check("and get narrower on a small screen", ClipPopup.width(8, in: 700) < 80 && ClipPopup.width(2, in: 700) == ClipPopup.widest)
+    row.hide()
     board.releaseGlobally()
 
     let general = NSPasteboard.general

@@ -1,5 +1,4 @@
-// A popup with a list to slide through: what you copied, with the newest at the bottom, or your
-// logins in their own order.
+// The popup with your logins, to slide through.
 
 import AppKit
 import SwiftUI
@@ -9,14 +8,12 @@ struct ListItem: Identifiable {
     let title: String
     var detail = ""
     let symbol: String
-    var image: NSImage?
 }
 
 @MainActor
 final class ListPanel {
     fileprivate final class Model: ObservableObject {
         @Published var items: [ListItem] = []
-        @Published var goesUp = false
         /// Nil while the finger is out of the area.
         @Published var chosen: Int?
     }
@@ -24,10 +21,8 @@ final class ListPanel {
     private let model = Model()
     private var panel: EdgePanel?
 
-    /// `goesUp`: the first one is at the bottom.
-    func show(_ items: [ListItem], goesUp: Bool) {
+    func show(_ items: [ListItem]) {
         model.items = items
-        model.goesUp = goesUp
         model.chosen = 0
         let panel = panel ?? EdgePanel(ListPanelView(model: model))
         self.panel = panel
@@ -41,29 +36,20 @@ final class ListPanel {
 private struct ListPanelView: View {
     @ObservedObject var model: ListPanel.Model
 
-    var body: some View { ListPopup(items: model.items, goesUp: model.goesUp, chosen: model.chosen) }
+    var body: some View { ListPopup(items: model.items, chosen: model.chosen) }
 }
 
 /// The popup itself, which Settings shows as well.
 struct ListPopup: View {
     let items: [ListItem]
-    let goesUp: Bool
     let chosen: Int?
 
     var body: some View {
-        let rows = Array(items.enumerated())
         VStack(spacing: 2) {
-            ForEach(goesUp ? rows.reversed() : rows, id: \.element.id) { index, item in
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let isChosen = chosen == index
                 HStack(spacing: 9) {
-                    Group {
-                        if let image = item.image {
-                            Image(nsImage: image).resizable().scaledToFit()
-                        } else {
-                            Image(systemName: item.symbol)
-                        }
-                    }
-                    .frame(width: 26, height: 22)
+                    Image(systemName: item.symbol).frame(width: 26, height: 22)
                     Text(item.title).font(.callout).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                     if !item.detail.isEmpty {
@@ -82,7 +68,7 @@ struct ListPopup: View {
         }
         .frame(width: 320)
         .padding(9)
-        .edgeGlass(18, isFrosted: true)
+        .edgeGlass(18)
         .fixedSize()
         .opacity(chosen == nil ? 0.45 : 1)
     }

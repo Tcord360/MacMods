@@ -7,7 +7,12 @@ import SwiftUI
 /// while you use the trackpad. These two names of Apple's make it draw the glass as in the app in
 /// front. If a macOS update drops them, only that changes.
 final class EdgePanel: NSPanel {
+    /// How big the content is now.
+    private let measure: () -> CGSize
+
     init(_ content: some View) {
+        // In a view of its own, because the one in the window only follows a change a moment later.
+        measure = { NSHostingView(rootView: content).fittingSize }
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -18,7 +23,10 @@ final class EdgePanel: NSPanel {
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         ignoresMouseEvents = true
-        contentView = NSHostingView(rootView: content)
+        let view = NSHostingView(rootView: content)
+        // Otherwise it makes the window grow by itself, down past the bottom of the screen.
+        view.sizingOptions = []
+        contentView = view
     }
 
     @objc func _hasActiveAppearance() -> Bool { true }
@@ -28,22 +36,21 @@ final class EdgePanel: NSPanel {
 
     /// At the bottom of the screen the pointer is on, in the middle.
     func showAtBottom() {
-        guard let screen = OverlayPanel.currentScreen?.visibleFrame, let view = contentView else { return }
-        let size = view.fittingSize
+        guard let screen = OverlayPanel.currentScreen?.visibleFrame else { return }
+        let size = measure()
         setFrame(CGRect(x: screen.midX - size.width / 2, y: screen.minY + 28, width: size.width, height: size.height), display: true)
         orderFrontRegardless()
     }
 }
 
 extension View {
-    /// Clear Liquid Glass, dimmed a little so that white stays readable on a white page. Frosted glass
-    /// blurs what's behind it, for popups with lines of text.
-    @ViewBuilder func edgeGlass(_ radius: CGFloat, isFrosted: Bool = false) -> some View {
+    /// Clear Liquid Glass, dimmed a little so that white stays readable on a white page.
+    @ViewBuilder func edgeGlass(_ radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if #available(macOS 26.0, *) {
             foregroundStyle(.white)
                 .background(shape.fill(.black.opacity(0.3)))
-                .glassEffect(isFrosted ? .regular.tint(.black.opacity(0.35)) : .clear, in: shape)
+                .glassEffect(.clear, in: shape)
                 .environment(\.colorScheme, .dark)
                 .environment(\.controlActiveState, .key)
                 .padding(12)   // room for the glass's edge
