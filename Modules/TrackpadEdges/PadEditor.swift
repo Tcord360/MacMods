@@ -110,7 +110,7 @@ struct PadEditor: View {
             ForEach(Edge.allCases) { edge in
                 ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
             }
-            ForEach(edges.settings.places.filter { !fitsIcons($0) }, id: \.self) { floatingIcons($0) }
+            ForEach(edges.settings.places.filter { edges.settings.isThin($0) }, id: \.self) { floatingIcons($0) }
             if let gridEdge, edges.settings.snapsToGrid { grid(gridEdge) }
             ForEach(Edge.allCases) { side($0) }
             ForEach(Corner.allCases) { inner($0) }
@@ -163,7 +163,7 @@ struct PadEditor: View {
         let shape = outline(at)
         return place(
             shape.fill(color.opacity(area.isOff ? 0.12 : isSelected ? 0.55 : 0.35))
-                .overlay { if fitsIcons(at) { AreaIcons(area: area, size: rect.size) } }
+                .overlay { if !edges.settings.isThin(at) { AreaIcons(area: area, size: rect.size) } }
                 .overlay { shape.strokeBorder(isSelected ? Color.primary : color.opacity(0.6), lineWidth: isSelected ? 2 : 1) }
                 .contentShape(Rectangle())
                 .onTapGesture { selection = at }
@@ -174,14 +174,6 @@ struct PadEditor: View {
                 .accessibilityAction { selection = at }
                 .help(edges.settings.label(at)),
             rect)
-    }
-
-    /// In an area that's this thin, icons would be too small to read.
-    private func fitsIcons(_ at: Place) -> Bool {
-        switch at {
-        case .corner: return edges.settings.cornerSize >= EdgeSettings.iconDepth
-        case .edge(let edge, _): return edges.settings[edge].depth >= EdgeSettings.iconDepth
-        }
     }
 
     /// The icons of a thin area, next to it on the inside and in its color.
@@ -436,6 +428,8 @@ private struct TouchDots: View {
 
 extension Place {
     var isCorner: Bool { if case .corner = self { return true } else { return false } }
+    /// Whether it's at the top or bottom.
+    var isHorizontal: Bool { if case .edge(let edge, _) = self { return edge.isHorizontal } else { return false } }
 }
 
 extension EdgeArea {
@@ -480,8 +474,17 @@ extension EdgeSettings {
         return places
     }
 
+    /// Whether icons in this area would be too small to read.
+    func isThin(_ place: Place) -> Bool {
+        switch place {
+        case .corner: return cornerSize < Self.iconDepth
+        case .edge(let edge, _): return self[edge].depth < Self.iconDepth
+        }
+    }
+
     /// Where the icons of a thin area go in a picture at `scale`: past the handle on its inner side,
-    /// and always halfway along the area. The ones of a corner go in the corner itself if there's no
+    /// and always halfway along the area. Those of the sides go further in if the ones at the top or
+    /// bottom are in the way. The ones of a corner go in the corner itself if there's no
     /// room between those of the edges next to it.
     func iconSpot(_ at: Place, _ pad: CGSize, scale: Double) -> CGRect {
         let gap = 7.0, size = 24.0
@@ -489,8 +492,15 @@ extension EdgeSettings {
         switch at {
         case .edge(.top, _): return CGRect(x: area.minX, y: area.maxY + gap, width: area.width, height: size)
         case .edge(.bottom, _): return CGRect(x: area.minX, y: area.minY - gap - size, width: area.width, height: size)
-        case .edge(.left, _): return CGRect(x: area.maxX + gap, y: area.minY, width: size, height: area.height)
-        case .edge(.right, _): return CGRect(x: area.minX - gap - size, y: area.minY, width: size, height: area.height)
+        case .edge(let edge, _):
+            var spot = CGRect(x: edge == .left ? area.maxX + gap : area.minX - gap - size, y: area.minY, width: size, height: area.height)
+            let others = places.filter { isThin($0) && $0.isHorizontal }.map { AreaIcons.box(self[$0], in: iconSpot($0, pad, scale: scale)) }
+            for _ in others {
+                let box = AreaIcons.box(self[at], in: spot)
+                guard let other = others.first(where: { $0.intersects(box) }) else { break }
+                spot.origin.x += edge == .left ? other.maxX + 3 - box.minX : other.minX - 3 - box.maxX
+            }
+            return spot
         case .corner(let corner):
             // Past the edges too, if those go in further.
             let side: Edge = corner.isLeft ? .left : .right, end: Edge = corner.isTop ? .top : .bottom
@@ -500,7 +510,7 @@ extension EdgeSettings {
             let y: Double = corner.isTop ? down : pad.height * scale - down - size
             let spot = CGRect(x: x, y: y, width: size, height: size)
             let box = AreaIcons.box(self[at], in: spot)
-            for place in places where !place.isCorner {
+            for place in places where !place.isCorner && isThin(place) {
                 if box.intersects(AreaIcons.box(self[place], in: iconSpot(place, pad, scale: scale))) { return area }
             }
             return spot

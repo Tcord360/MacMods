@@ -45,7 +45,7 @@ struct ClipPopup: View {
     let width: Double
     let chosen: Int?
 
-    static let widest = 100.0
+    nonisolated static let widest = 100.0
     private static let spacing = 4.0, padding = 8.0, height = 72.0
 
     /// Narrower if they wouldn't all fit on the screen.
@@ -58,9 +58,10 @@ struct ClipPopup: View {
         HStack(spacing: Self.spacing) {
             ForEach(reversed ? all.reversed() : all, id: \.element.id) { index, clip in
                 let isChosen = chosen == index
+                // Dark enough to read them on a white page.
                 content(clip)
                     .frame(width: width, height: Self.height)
-                    .background(isChosen ? Color.accentColor : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .background(isChosen ? Color.accentColor : .black.opacity(0.35), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                     .accessibilityElement()
                     .accessibilityLabel(clip.title)

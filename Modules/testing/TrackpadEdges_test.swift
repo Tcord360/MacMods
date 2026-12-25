@@ -748,6 +748,15 @@ MainActor.assumeIsolated {
         }
     }
     Test.check("icons stay in the middle of their area", off.isEmpty, "\(off)")
+    var touching: [String] = []
+    for (across, down) in [(0.12, 0.2), (0.88, 0.8), (0.1, 0.1), (0.15, 0.3), (0.5, 0.5)] {
+        for edge in Edge.allCases { uneven[edge].cuts = [edge.isHorizontal ? across : down] }
+        let boxes = uneven.places.map { AreaIcons.box(uneven[$0], in: uneven.iconSpot($0, pad, scale: scale)) }
+        for a in boxes.indices {
+            for b in boxes.indices where b > a && boxes[a].intersects(boxes[b]) { touching.append("\(across), \(down): \(a) + \(b)") }
+        }
+    }
+    Test.check("and don't touch in short areas next to a corner", touching.isEmpty, "\(touching)")
     let around = full.places.compactMap { full.colors[$0] }
     var same: [Int] = []
     for index in around.indices where EdgeSettings.isAlike(around[index], around[(index + 1) % around.count]) { same.append(index) }
