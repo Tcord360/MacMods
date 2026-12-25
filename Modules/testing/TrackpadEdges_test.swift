@@ -309,6 +309,18 @@ MainActor.assumeIsolated {
     player.wait(0.1)
     Test.check("and ends when it's gone", player.take() == [.slideEnded] && !player.recognizer.holdsPointer(player.time))
 
+    player.wait(1)
+    player.touch([CGPoint(x: 3, y: 30)])
+    player.touch([CGPoint(x: 3, y: 36)])
+    let resting = Contact(id: 5, at: CGPoint(x: 15, y: 36)), current = player.settings
+    for contacts in [[Contact(id: 0, at: CGPoint(x: 3, y: 37)), resting], [resting]] {
+        player.time += 0.01
+        let time = player.time
+        player.out += player.recognizer.update(contacts, pad: pad, settings: current, time: time, busy: false)
+    }
+    Test.check("another finger that rests doesn't take over the slide", player.take().last == .slideEnded)
+    player.touch([])
+
     // A menu on the right edge.
     player.wait(1)
     player.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
