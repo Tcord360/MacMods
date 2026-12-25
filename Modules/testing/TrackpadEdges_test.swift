@@ -437,6 +437,15 @@ MainActor.assumeIsolated {
     mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
     finger(CGPoint(x: 71, y: 77))
     let held = CGEvent(source: nil)!.location
+    // Movements of the trackpad go on for a while.
+    var furthest = 0.0
+    for step in 1...20 {
+        mouse(.mouseMoved, at: CGPoint(x: 500 + step, y: 300))
+        finger(CGPoint(x: 71, y: 77))
+        let now = CGEvent(source: nil)!.location
+        furthest = max(furthest, hypot(now.x - still.x, now.y - still.y))
+    }
+    Test.check("and also in a long slide", furthest < 2, "\(furthest)")
     Test.check("the pointer stays put while sliding", abs(held.x - still.x) < 2 && abs(held.y - still.y) < 2, "\(held)")
     Test.screenshot("trackpad-sliding")
     finger(nil)

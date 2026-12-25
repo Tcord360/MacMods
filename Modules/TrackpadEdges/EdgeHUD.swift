@@ -19,6 +19,8 @@ final class EdgeHUD {
     private let model = Model()
     private var panel: EdgePanel?
     private var hiding: DispatchWorkItem?
+    /// What the size of the popup depends on.
+    private var shape = ""
 
     func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16, dots: (count: Int, chosen: Int)? = nil, isSmall: Bool = false) {
         model.symbol = symbol
@@ -30,7 +32,10 @@ final class EdgeHUD {
         let panel = panel ?? EdgePanel(HUDView(model: model))
         self.panel = panel
         panel.alphaValue = 1
-        panel.showAtBottom()
+        // During a slide only the numbers change. Measuring for every step would keep the Mac busy.
+        let new = "\(isSmall) \(value != nil) \(dots?.count ?? 0) \(isSmall || title.count > 22 ? title : "")"
+        if !panel.isVisible || new != shape { panel.showAtBottom() }
+        shape = new
 
         hiding?.cancel()
         let hide = DispatchWorkItem { [weak self] in
