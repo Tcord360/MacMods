@@ -54,7 +54,13 @@ final class TrackpadEdges: ObservableObject {
     let touches = LiveTouches()
     /// The last drawing, while the window for drawing a shape of your own is open.
     @Published private(set) var drawn: [CGPoint] = []
-    var recordsShape = false { didSet { drawn = [] } }
+    var recordsShape = false {
+        didSet {
+            drawn = []
+            let records = recordsShape
+            live.withLock { $0.recordsShape = records }
+        }
+    }
     /// Whether the Settings page is open. `touches` is kept up to date then, if your finger should be shown.
     var isEditing = false { didSet { updateShowsTouches() } }
 
@@ -69,6 +75,9 @@ final class TrackpadEdges: ObservableObject {
         var recognizers: [UInt64: EdgeRecognizer] = [:]
         var drawings: [UInt64: Drawing] = [:]
         var showsTouches = false
+        var recordsShape = false
+        /// Without a shape that does something, the key has nothing to do with drawing.
+        var draws: Bool { recordsShape || settings.shapes.shapes.contains { $0.action.kind != .none } }
         /// The pointer's place when the touch began, where it's kept while sliding.
         var pointer = CGPoint.zero
         var wasTouched = false
@@ -157,7 +166,7 @@ final class TrackpadEdges: ObservableObject {
             live.wasTouched = !contacts.isEmpty
             var recognizer = live.recognizers[pad] ?? EdgeRecognizer()
             var drawing = live.drawings[pad] ?? Drawing()
-            let step = drawing.update(contacts, isHeld: !isDragging && live.settings.shapes.key.isHeld(in: flags), time: time)
+            let step = drawing.update(contacts, isHeld: !isDragging && live.draws && live.settings.shapes.key.isHeld(in: flags), time: time)
             live.drawings[pad] = drawing
             // A finger that's drawing can cross the edges.
             if step == .going { _ = recognizer.cancel() }
@@ -262,49 +271,53 @@ final class TrackpadEdges: ObservableObject {
         case .slideBegan(let action):
             guard isOn else { return }
             actions.beginSlide(action, settings)
-            // If the end of the touch never comes, for example because the Mac went to sleep, the
-            // pointer shouldn't stay stuck.
-            watchdog?.invalidate()
-            watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.live.withLock({ ProcessInfo.processInfo.systemUptime - $0.lastFrame > 2 }) else { return }
-                    self.letGo()
-                }
-            }
         case .slid(let distance): actions.slide(distance)
         case .strayed(let out): actions.stray(out)
-        case .slideEnded: endSlide(finished: true)
-        // The watchdog goes on, because the pointer is held until the finger lifts.
+        case .slideEnded: actions.endSlide(finished: true, settings)
         case .slideStopped: actions.endSlide(finished: false, settings)
         case .fired(let action): if isOn { actions.perform(action, settings) }
         }
     }
 
-    private func endSlide(finished: Bool) {
+    /// If the end of a touch never comes, for example because the Mac went to sleep, the pointer
+    /// shouldn't stay stuck.
+    private func watchTouch() {
         watchdog?.invalidate()
-        watchdog = nil
-        actions.endSlide(finished: finished, settings)
+        watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { return timer.invalidate() }
+                let (isHolding, last) = self.live.withLock { ($0.isHolding, $0.lastFrame) }
+                if !isHolding {
+                    timer.invalidate()
+                } else if ProcessInfo.processInfo.systemUptime - last > 2 {
+                    self.letGo()
+                }
+            }
+        }
     }
 
     private func letGo() {
         let isOn = isOn
         live.withLock { live in
             for pad in live.recognizers.keys { _ = live.recognizers[pad]?.cancel() }
+            for pad in live.drawings.keys { live.drawings[pad]?.cancel() }
             if !isOn { live.recognizers = [:] }
         }
         holdPointer()
-        endSlide(finished: false)
+        actions.endSlide(finished: false, settings)
     }
 
-    /// Keeps the pointer where it was when the finger landed, for as long as a recognizer wants that.
+    /// Keeps the pointer where it was when the finger landed, for as long as a slide or a drawing goes on.
     nonisolated private func holdPointer() {
         // Under the lock, so that two threads can't undo each other's work.
         let began = live.withLock { live -> Bool in
             let time = ProcessInfo.processInfo.systemUptime
-            let holds = live.recognizers.values.contains { $0.holdsPointer(time) }
+            let drawing = live.drawings.values.first(where: \.holdsPointer)
+            let holds = drawing != nil || live.recognizers.values.contains { $0.holdsPointer(time) }
             if holds {
                 if !live.isHolding { PointerHold.begin(at: live.pointer) }
-                PointerHold.keep(at: live.pointer, firmly: live.recognizers.values.contains(where: \.isSliding))
+                let isSliding = live.recognizers.values.contains(where: \.isSliding)
+                PointerHold.keep(at: live.pointer, firmly: isSliding || drawing?.hasMoved == true)
             } else if live.isHolding {
                 PointerHold.end()
             }
@@ -312,6 +325,8 @@ final class TrackpadEdges: ObservableObject {
             return holds && !live.isHolding
         }
         // A finger that rests instead of sliding gives the pointer back, also when nothing more comes in.
-        if began { DispatchQueue.main.asyncAfter(deadline: .now() + EdgeRecognizer.slideStartTime + 0.05) { self.holdPointer() } }
+        guard began else { return }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.watchTouch() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + EdgeRecognizer.slideStartTime + 0.05) { self.holdPointer() }
     }
 }

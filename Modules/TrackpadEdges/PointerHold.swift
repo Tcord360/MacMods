@@ -1,4 +1,4 @@
-// Keeps the pointer in place while a finger slides along an edge.
+// Keeps the pointer in place while a finger slides along an edge or draws a shape.
 
 import AppKit
 import os
@@ -33,7 +33,7 @@ enum PointerHold {
 
     /// Holds it again, for when macOS let go of it. After it's put somewhere, macOS ignores the
     /// trackpad's movements for a quarter of a second, so doing that often enough keeps it still
-    /// by itself. It may ignore clicks then too, so that's only for a slide (`firmly`).
+    /// by itself. It may ignore clicks then too, so that's only for a finger that's sliding or drawing (`firmly`).
     static func keep(at point: CGPoint, firmly: Bool) {
         let time = ProcessInfo.processInfo.systemUptime
         let now = CGEvent(source: nil)?.location ?? point

@@ -36,7 +36,7 @@ struct ShapeSection: View {
                 .disabled(edges.settings.shapes.shapes.count >= ShapeSettings.maxShapes)
             }
         } footer: {
-            SectionNote("Hold \(edges.settings.shapes.key.label), draw the shape anywhere on the trackpad with one finger, and let go. You can draw it in either direction, and a circle or square can start anywhere. The pointer goes back to where it was.")
+            SectionNote("Hold \(edges.settings.shapes.key.label), draw the shape anywhere on the trackpad with one finger, and let go. You can draw it in either direction, and a circle or square can start anywhere. The pointer stays where it is while you draw.")
         }
         .sheet(isPresented: $draws) { ShapeRecorder(edges: edges, save: add) }
     }
