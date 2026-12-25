@@ -336,6 +336,10 @@ MainActor.assumeIsolated {
     }
     library.selected = g.id
     Test.draw(tool.makeSettingsController(), "livewallpapers-settings")
+    let supported = LockScreenVideo.isSupported
+    LockScreenVideo.isSupported = true
+    Test.draw(tool.makeSettingsController(), "livewallpapers-settings-lockscreen")
+    LockScreenVideo.isSupported = supported
     library.choices.lockScreen = nil
     Test.check("taking it off leaves nothing behind", !fm.fileExists(atPath: video.path) && !fm.fileExists(atPath: ours.path)
                && ((try? fm.contentsOfDirectory(atPath: system.appendingPathComponent("aerials/thumbnails").path)) ?? []).isEmpty

@@ -51,9 +51,9 @@ macOS has no public way to read the trackpad outside an app's own windows, or to
 
 ### Live Wallpapers
 
-Videos pause when windows cover the desktop, when the screen is off, in Low Power Mode, when the Mac gets hot and, unless you switch that off, on battery. Each video gets a light copy (HEVC, at most 30 frames a second, no larger than your biggest screen) that the desktop plays.
+Click a wallpaper and choose Desktop, Lock Screen or Both. Videos on the desktop pause when windows cover them, when the screen is off, in Low Power Mode, when the Mac gets hot and, on battery, below a level you set (20% to start with). Each video gets a light copy (HEVC, no larger than your biggest screen) that the desktop plays. It has 30 frames a second, or as many as you set, up to the video's own.
 
-The lock screen works differently, because apps can't draw there. On macOS 27, MacMod's adds the video to a copy of the catalog of macOS's own moving wallpapers, in your Library folder, and you choose it once in System Settings › Wallpaper. macOS then plays it by itself. No system files change, but Apple doesn't document it, so a macOS update can end it. The method and the video conversion come from [Loomwall](https://github.com/vasuag09/Loomwall) (MIT).
+The lock screen works differently, because apps can't draw there. On macOS 27, MacMod's adds the video to a copy of the catalog of macOS's own moving wallpapers, in your Library folder, and chooses it as your wallpaper there. If macOS doesn't take that, you choose it once in System Settings › Wallpaper. macOS then plays it by itself, at the frame rate you set. No system files change, but Apple doesn't document it, so a macOS update can end it. The method and the video conversion come from [Loomwall](https://github.com/vasuag09/Loomwall) (MIT).
 
 ## Updates
 

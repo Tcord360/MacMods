@@ -21,7 +21,8 @@ final class LockScreenVideo {
     private static let forceKey = "AerialManifestForceLocal"
     nonisolated static let sourceAttribute = "SourceURL"
 
-    static var isSupported: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 }
+    /// The tests change it, to see that part of Settings on an older macOS.
+    static var isSupported = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
 
     /// macOS's own folder for wallpapers, in the user's Library.
     private let root: URL

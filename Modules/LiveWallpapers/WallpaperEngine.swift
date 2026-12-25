@@ -100,7 +100,11 @@ final class WallpaperEngine: ObservableObject {
         isOn = true
         let workspace = NSWorkspace.shared.notificationCenter
         observe(.default, NSApplication.didChangeScreenParametersNotification) { $0.sync() }
-        observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { $0.sync() }
+        observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { engine in
+            engine.sync()
+            // A window can still count as on the Space in front just after the switch.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak engine] in engine?.updatePlayback() }
+        }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { $0.updatePlayback() }
         observe(workspace, NSWorkspace.screensDidSleepNotification) { $0.isAsleep = true; $0.updatePlayback() }
         observe(workspace, NSWorkspace.screensDidWakeNotification) { $0.isAsleep = false; $0.updatePlayback() }
