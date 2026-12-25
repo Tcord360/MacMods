@@ -84,6 +84,8 @@ struct Player {
             touch([CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)])
         }
         touch([])
+        // The end of a slide waits a moment, in case the trackpad only lost the finger.
+        if recognizer.isSliding { wait(0.1) }
     }
 
     mutating func tap(_ at: CGPoint, for length: Double = 0.1, pause: Double = 0.1) {
@@ -290,6 +292,23 @@ MainActor.assumeIsolated {
     Test.check("leaving the area can stop a slide", out.began == [.volume] && out.last == .slideStopped, "\(out.count)")
     player.settings.stopsOutside = false
 
+    // The trackpad loses the finger for a moment, or gives it another number.
+    player.wait(1)
+    player.touch([CGPoint(x: 3, y: 30)])
+    player.touch([CGPoint(x: 3, y: 36)])
+    player.touch([])
+    let isHeld = player.recognizer.holdsPointer(player.time)
+    player.touch([CGPoint(x: 3, y: 38)], after: 0.03)
+    player.touch([CGPoint(x: 3, y: 40)])
+    player.time += 0.01
+    let now = player.time, renumbered = [Contact(id: 9, at: CGPoint(x: 3, y: 41))], layout = player.settings
+    out = player.take()
+    out += player.recognizer.update(renumbered, pad: pad, settings: layout, time: now, busy: false)
+    Test.check("a slide goes on when its finger was lost for a moment", isHeld && out.began == [.volume] && !out.contains(.slideEnded) && player.recognizer.holdsPointer(player.time), "\(out)")
+    player.touch([])
+    player.wait(0.1)
+    Test.check("and ends when it's gone", player.take() == [.slideEnded] && !player.recognizer.holdsPointer(player.time))
+
     // A menu on the right edge.
     player.wait(1)
     player.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
@@ -304,6 +323,7 @@ MainActor.assumeIsolated {
     player.touch([side])
     Test.check("coming back doesn't", player.take().contains(.strayed(false)))
     player.touch([])
+    player.wait(0.1)
     Test.check("letting go ends it", player.take() == [.slideEnded])
     player.slide(side, CGPoint(x: 117, y: 20))
     Test.check("sliding opens it too", player.take().began == [.menu])

@@ -186,7 +186,7 @@ final class TrackpadEdges: ObservableObject {
         Self.log.notice("Landed at \(finger.at.x, format: .fixed(precision: 1), privacy: .public), \(finger.at.y, format: .fixed(precision: 1), privacy: .public) mm, oval \(finger.long, format: .fixed(precision: 1), privacy: .public) x \(finger.short, format: .fixed(precision: 1), privacy: .public) at \(finger.angle, format: .fixed(precision: 2), privacy: .public)")
     }
 
-    private static let log = Logger(subsystem: EdgeSettings.suite, category: "landings")
+    nonisolated private static let log = Logger(subsystem: EdgeSettings.suite, category: "landings")
     private let landed = OSAllocatedUnfairLock<Int32?>(initialState: nil)
 
     private func drew(_ points: [CGPoint], from start: CGPoint) {
@@ -238,7 +238,7 @@ final class TrackpadEdges: ObservableObject {
                 return (live.swallowsRelease, outputs, waiting)
             case .leftMouseDragged: return (live.swallowsRelease, [], [:])
             default:
-                if live.isHolding { PointerHold.keep(at: live.pointer) }
+                // The next touch puts the pointer back. Doing that here could keep macOS waiting for this.
                 return (live.isHolding, [], [:])
             }
         }
@@ -303,7 +303,8 @@ final class TrackpadEdges: ObservableObject {
             let time = ProcessInfo.processInfo.systemUptime
             let holds = live.recognizers.values.contains { $0.holdsPointer(time) }
             if holds {
-                if live.isHolding { PointerHold.keep(at: live.pointer) } else { PointerHold.begin(at: live.pointer) }
+                if !live.isHolding { PointerHold.begin(at: live.pointer) }
+                PointerHold.keep(at: live.pointer, firmly: live.recognizers.values.contains(where: \.isSliding))
             } else if live.isHolding {
                 PointerHold.end()
             }

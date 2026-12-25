@@ -25,17 +25,16 @@ enum PointerHold {
     static func begin(at point: CGPoint) {
         _ = allowed
         CGAssociateMouseAndMouseCursorPosition(0)
-        CGWarpMouseCursorPosition(point)
         began = ProcessInfo.processInfo.systemUptime
-        warped = began
+        warped = 0
         moves = 0
         furthest = 0
     }
 
     /// Holds it again, for when macOS let go of it. After it's put somewhere, macOS ignores the
     /// trackpad's movements for a quarter of a second, so doing that often enough keeps it still
-    /// by itself.
-    static func keep(at point: CGPoint) {
+    /// by itself. It may ignore clicks then too, so that's only for a slide (`firmly`).
+    static func keep(at point: CGPoint, firmly: Bool) {
         let time = ProcessInfo.processInfo.systemUptime
         let now = CGEvent(source: nil)?.location ?? point
         let away = Double(hypot(now.x - point.x, now.y - point.y))
@@ -43,7 +42,7 @@ enum PointerHold {
             moves += 1
             furthest = max(furthest, away)
         }
-        guard away > 0.5 || time - warped > 0.08 else { return }
+        guard away > 0.5 || firmly && time - warped > 0.08 else { return }
         warped = time
         CGAssociateMouseAndMouseCursorPosition(0)
         CGWarpMouseCursorPosition(point)
