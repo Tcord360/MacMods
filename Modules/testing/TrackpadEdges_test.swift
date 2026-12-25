@@ -690,6 +690,28 @@ MainActor.assumeIsolated {
     Test.check("every area has a color of its own", used.count > 8 && (Set(used).count == used.count || used.count > 12), "\(used.count) areas, \(Set(used).count) colors")
     edges.settings.setDepth(5, for: .top)
     Test.draw(tool.makeSettingsController(), "trackpad-settings-thin")
+    // As many areas as there can be, all thin: nothing is drawn through anything else.
+    var full = EdgeSettings()
+    full.cornerSize = 6
+    for edge in Edge.allCases {
+        full[edge].depth = 5
+        while full.canDivide(edge, 0, pad), full[edge].areas.count < edge.maxAreas {
+            let count = full[edge].areas.count + 1
+            full[edge].divide(0)
+            full[edge].cuts = (1..<count).map { Double($0) / Double(count) }
+        }
+    }
+    for place in full.places { full[place] = EdgeArea(taps: [TapAction(kind: .playPause)]) }
+    let spots = full.places.map { full.iconSpot($0, pad, scale: PadEditor.width / pad.width).insetBy(dx: 2, dy: 2) }
+    let clashes = spots.indices.flatMap { a in spots.indices.filter { $0 > a && spots[a].intersects(spots[$0]) }.map { "\(full.label(full.places[a])) + \(full.label(full.places[$0]))" } }
+    Test.check("icons next to thin areas don't overlap", spots.count == 28 && clashes.isEmpty, "\(spots.count) areas, \(clashes)")
+    let around = full.places.compactMap { full.colors[$0] }
+    let same = around.indices.filter { EdgeSettings.isAlike(around[$0], around[($0 + 1) % around.count]) }
+    Test.check("areas next to each other don't look alike", around.count == 28 && same.isEmpty, "\(same)")
+    let before = edges.settings
+    edges.settings = full
+    Test.draw(tool.makeSettingsController(), "trackpad-settings-full")
+    edges.settings = before
     edges.settings.setDepth(8, for: .top)
     for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0)), ("logins", .edge(.left, 0))] {
         let view = TrackpadSettingsView(edges: edges, selection: place, height: 1700)
