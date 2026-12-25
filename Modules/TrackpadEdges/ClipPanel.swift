@@ -8,6 +8,7 @@ final class ClipPanel {
     fileprivate final class Model: ObservableObject {
         @Published var clips: [Clip] = []
         @Published var reversed = false
+        @Published var color = Color.accentColor
         @Published var width = ClipPopup.widest
         /// Nil while the finger is out of the area.
         @Published var chosen: Int?
@@ -18,7 +19,8 @@ final class ClipPanel {
     var frame: CGRect? { panel?.frame }
 
     /// The newest is on the left, or on the right if it's `reversed`.
-    func show(_ clips: [Clip], reversed: Bool) {
+    func show(_ clips: [Clip], reversed: Bool, color: Color) {
+        model.color = color
         model.clips = clips
         model.reversed = reversed
         model.width = ClipPopup.width(clips.count, in: Double(OverlayPanel.currentScreen?.visibleFrame.width ?? 1280))
@@ -35,7 +37,10 @@ final class ClipPanel {
 private struct ClipPanelView: View {
     @ObservedObject var model: ClipPanel.Model
 
-    var body: some View { ClipPopup(clips: model.clips, reversed: model.reversed, width: model.width, chosen: model.chosen) }
+    var body: some View {
+        ClipPopup(clips: model.clips, reversed: model.reversed, width: model.width, chosen: model.chosen)
+            .environment(\.selectionColor, model.color)
+    }
 }
 
 struct ClipPopup: View {
@@ -44,6 +49,7 @@ struct ClipPopup: View {
     /// Of each of them.
     let width: Double
     let chosen: Int?
+    @Environment(\.selectionColor) private var selectionColor
 
     nonisolated static let widest = 100.0
     private static let spacing = 4.0, padding = 8.0, height = 72.0
@@ -61,8 +67,8 @@ struct ClipPopup: View {
                 // Dark enough to read them on a white page.
                 content(clip)
                     .frame(width: width, height: Self.height)
-                    .background(isChosen ? Color.accentColor : .black.opacity(0.35), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .background(isChosen ? selectionColor : .black.opacity(0.35), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .foregroundStyle(isChosen ? AnyShapeStyle(selectionColor.readable) : AnyShapeStyle(.primary))
                     .accessibilityElement()
                     .accessibilityLabel(clip.title)
             }

@@ -132,6 +132,8 @@ struct SlideAction: Codable, Equatable {
     var steps = 16
     /// Volume and brightness only stop at a step.
     var snapsToSteps = true
+    /// Of what's selected in its popup, if it's not the same as everywhere.
+    var color: SelectionColor?
 
     func snapped(_ level: Double) -> Double { snapsToSteps ? (level * Double(steps)).rounded() / Double(steps) : level }
     static let allSteps = 4...40
@@ -162,6 +164,7 @@ extension SlideAction {
         hasNames = try saved.decodeIfPresent(Bool.self, forKey: .hasNames) ?? false
         steps = try saved.decodeIfPresent(Int.self, forKey: .steps) ?? 16
         snapsToSteps = try saved.decodeIfPresent(Bool.self, forKey: .snapsToSteps) ?? true
+        color = try saved.decodeIfPresent(SelectionColor.self, forKey: .color)
     }
 }
 

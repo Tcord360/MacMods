@@ -12,6 +12,7 @@ struct ReorderList<Item: Identifiable, Row: View>: View where Item.ID == UUID {
     let remove: (UUID) -> Void
     @ViewBuilder let row: (Item) -> Row
 
+    @Environment(\.selectionColor) private var selectionColor
     /// The item that's being dragged, where it started and how far the pointer has gone.
     @State private var dragged: (id: UUID, from: Int, by: Double)?
 
@@ -48,7 +49,7 @@ struct ReorderList<Item: Identifiable, Row: View>: View where Item.ID == UUID {
         }
         .padding(.trailing, 8)
         .frame(height: rowHeight)
-        .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.22)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(isSelected ? AnyShapeStyle(selectionColor.opacity(0.22)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { select(item.id) }
         .contextMenu {

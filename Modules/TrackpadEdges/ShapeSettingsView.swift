@@ -36,7 +36,7 @@ struct ShapeSection: View {
                 .disabled(edges.settings.shapes.shapes.count >= ShapeSettings.maxShapes)
             }
         } footer: {
-            SectionNote("Hold \(edges.settings.shapes.key.label), draw the shape anywhere on the trackpad with one finger, and let go. You can draw it in either direction, and a circle or square can start anywhere. The pointer goes back to where it was.")
+            SectionNote("Hold \(edges.settings.shapes.key.label), draw the shape anywhere on the trackpad with one finger, and let go. You can draw it in either direction, and a circle or square can start anywhere. The pointer stays where it is while you draw.")
         }
         .sheet(isPresented: $draws) { ShapeRecorder(edges: edges, save: add) }
     }
@@ -47,12 +47,13 @@ struct ShapeSection: View {
 /// A shape as a line. Not a Canvas, because that needs a graphics chip, which virtual Macs don't have.
 struct ShapePicture: View {
     let points: [CGPoint]
+    @Environment(\.selectionColor) private var selectionColor
 
     var body: some View {
         GeometryReader { space in
             let size = min(space.size.width, space.size.height), width = max(2, size / 14)
             ShapeLine(points: points, inset: width)
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                .stroke(selectionColor, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
         }
     }
 }
@@ -68,6 +69,42 @@ private struct ShapeLine: Shape {
         let scale = (min(rect.width, rect.height) - 2 * inset) / max(box.width, box.height, 0.001)
         path.addLines(points.map { CGPoint(x: rect.midX + ($0.x - box.midX) * scale, y: rect.midY + ($0.y - box.midY) * scale) })
         return path
+    }
+}
+
+/// The line while it's being drawn, at its place on the trackpad.
+private struct SketchLine: Shape {
+    let points: [CGPoint]
+    let pad: CGSize
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let scale = min(rect.width / pad.width, rect.height / pad.height)
+        let left = rect.midX - pad.width * scale / 2, top = rect.midY - pad.height * scale / 2
+        path.addLines(points.map { CGPoint(x: left + $0.x * scale, y: top + $0.y * scale) })
+        return path
+    }
+}
+
+/// The shape that was drawn last, or the line that's being drawn now.
+private struct DrawingBoard: View {
+    @ObservedObject var sketch: LiveDrawing
+    let drawn: [CGPoint]
+    @Environment(\.selectionColor) private var selectionColor
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.quaternary.opacity(0.5))
+            if !sketch.points.isEmpty {
+                SketchLine(points: sketch.points, pad: sketch.pad)
+                    .stroke(selectionColor, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                    .padding(8)
+            } else if drawn.isEmpty {
+                Text("Nothing drawn yet").foregroundStyle(.secondary)
+            } else {
+                ShapePicture(points: drawn).padding(16)
+            }
+        }
     }
 }
 
@@ -88,11 +125,7 @@ struct ShapeRecorder: View {
     var body: some View {
         VStack(spacing: 14) {
             Text("Hold \(edges.settings.shapes.key.label) and draw your shape on the trackpad").font(.headline)
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.quaternary.opacity(0.5))
-                if edges.drawn.isEmpty { Text("Nothing drawn yet").foregroundStyle(.secondary) } else { ShapePicture(points: edges.drawn).padding(16) }
-            }
-            .frame(height: 200)
+            DrawingBoard(sketch: edges.sketch, drawn: edges.drawn).frame(height: 200)
             if !edges.drawn.isEmpty, let twin {
                 Label("This looks a lot like \(twin), so they can get mixed up.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }

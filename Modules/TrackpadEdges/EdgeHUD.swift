@@ -14,11 +14,17 @@ final class EdgeHUD {
         @Published var dots: (count: Int, chosen: Int)?
         /// Only the icon and the title.
         @Published var isSmall = false
+        /// Of the bar and the dots, if it's not just white.
+        @Published var color: Color?
     }
 
     private let model = Model()
     private var panel: EdgePanel?
     private var hiding: DispatchWorkItem?
+    var color: Color? {
+        get { model.color }
+        set { if model.color != newValue { model.color = newValue } }
+    }
     /// What the size of the popup depends on.
     private var shape = ""
 
@@ -76,12 +82,12 @@ private struct HUDView: View {
             Image(systemName: model.symbol).font(.system(size: 20, weight: .medium)).frame(width: 28)
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.title).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(2)
-                if let value = model.value { StepBar(value: value, steps: model.steps) }
+                if let value = model.value { StepBar(value: value, steps: model.steps, color: model.color) }
                 if let dots = model.dots {
                     HStack(spacing: 5) {
                         ForEach(0..<dots.count, id: \.self) { index in
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(.primary.opacity(index == dots.chosen ? 1 : 0.22))
+                                .fill(index == dots.chosen ? AnyShapeStyle(model.color ?? .primary) : AnyShapeStyle(.primary.opacity(0.22)))
                                 .frame(maxWidth: 26)
                                 .frame(height: 15)
                         }
@@ -101,6 +107,7 @@ private struct HUDView: View {
 struct StepBar: View {
     let value: Double
     let steps: Int
+    var color: Color?
 
     var body: some View {
         HStack(spacing: 1) {
@@ -109,7 +116,7 @@ struct StepBar: View {
                 Rectangle()
                     .fill(.primary.opacity(0.25))
                     .overlay(alignment: .leading) {
-                        GeometryReader { Rectangle().fill(.primary).frame(width: $0.size.width * part) }
+                        GeometryReader { Rectangle().fill(color ?? .primary).frame(width: $0.size.width * part) }
                     }
             }
         }

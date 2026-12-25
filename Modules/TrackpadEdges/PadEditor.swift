@@ -12,6 +12,7 @@ struct PadEditor: View {
     @ObservedObject var edges: TrackpadEdges
     @Binding var selection: Place
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.selectionColor) private var selectionColor
 
     /// The pieces that can be dragged onto an edge.
     enum Piece: CaseIterable, Identifiable {
@@ -121,7 +122,7 @@ struct PadEditor: View {
             }
             if let snapped { place(RoundedRectangle(cornerRadius: 1).fill(.yellow), snapped).allowsHitTesting(false) }
             if let spot = held.flatMap({ spot(at: $0.at) }) {
-                place(RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.6)), scaled(edges.settings.rect(spot.edge, spot.range, pad)))
+                place(RoundedRectangle(cornerRadius: 5).fill(selectionColor.opacity(0.6)), scaled(edges.settings.rect(spot.edge, spot.range, pad)))
                     .allowsHitTesting(false)
             }
             if edges.settings.showsFinger {

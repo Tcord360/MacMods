@@ -58,8 +58,11 @@ final class ActionRunner {
     private var scrolled: Previews.ScrollPosition?
     private var desktops: (count: Int, current: Int)?
 
-    func beginSlide(_ action: SlideAction, _ settings: EdgeSettings) {
+    /// `place`: the area it's in, for its color.
+    func beginSlide(_ action: SlideAction, _ settings: EdgeSettings, at place: Place? = nil) {
         use(settings)
+        let color = settings.selectionColor(action, at: place)
+        hud.color = settings.colorsBars ? color : nil
         endSlide(finished: false, settings)
         self.action = action
         rest = 0
@@ -76,7 +79,7 @@ final class ActionRunner {
             let middle = Double((options.count - 1) / 2)
             slide = .popup(position: middle, hasStrayed: false)
             hud.hide()
-            menu.show(options, action, chosen: Int(middle))
+            menu.show(options, action, chosen: Int(middle), color: color)
             click(sliding: true)
         case .clipboard:
             clips.look()
@@ -85,13 +88,13 @@ final class ActionRunner {
             }
             slide = .popup(position: 0, hasStrayed: false)
             hud.hide()
-            clipRow.show(clips.clips, reversed: action.reversed)
+            clipRow.show(clips.clips, reversed: action.reversed, color: color)
             click(sliding: true)
         case .logins:
             guard !logins.logins.isEmpty else { return show(action.kind.symbol, "Add your logins in Settings first") }
             slide = .popup(position: 0, hasStrayed: false)
             hud.hide()
-            list.show(logins.logins.map(\.item))
+            list.show(logins.logins.map(\.item), color: color)
             click(sliding: true)
         case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
         case .brightness: beginLevel(DisplayLevel(), .brightnessUp, .brightnessDown)

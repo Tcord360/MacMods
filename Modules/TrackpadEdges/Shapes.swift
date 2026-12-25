@@ -1,5 +1,5 @@
-// Shapes drawn on the trackpad with one finger while a key is held. The pointer moves meanwhile, as
-// always, so a drawing that isn't one of the shapes was just pointing.
+// Shapes drawn on the trackpad with one finger while a key is held. The pointer stays where it is
+// meanwhile. A finger that was already on the trackpad when the key went down is just pointing.
 
 import CoreGraphics
 import Foundation
@@ -179,32 +179,46 @@ struct Drawing {
 
     static let longest = 5.0
 
-    private var points: [CGPoint] = []
+    private(set) var points: [CGPoint] = []
     private var began: TimeInterval = 0
     private var isDrawing = false
     private var wasTouched = false
+    /// Whether the pointer should stay where it is: while drawing, and when the key is let go first,
+    /// until the finger lifts.
+    private(set) var holdsPointer = false
+    /// Whether the finger went anywhere yet, so it isn't there to click.
+    private(set) var hasMoved = false
 
     mutating func update(_ contacts: [Contact], isHeld: Bool, time: TimeInterval) -> Step {
         defer { wasTouched = !contacts.isEmpty }
+        if contacts.count != 1 { holdsPointer = false }
         if !isDrawing {
             guard isHeld, !wasTouched, contacts.count == 1 else { return .none }
             isDrawing = true
             began = time
             points = [contacts[0].at]
+            holdsPointer = true
+            hasMoved = false
             return .going
         }
         // Lifting the finger or letting go of the key ends it.
         guard !contacts.isEmpty, isHeld else {
             isDrawing = false
-            return ShapeMatcher.size(points) >= ShapeMatcher.smallest ? .finished(points) : .none
+            if ShapeMatcher.size(points) >= ShapeMatcher.smallest { return .finished(points) }
+            holdsPointer = false
+            return .none
         }
         guard contacts.count == 1, time - began <= Self.longest else {
-            isDrawing = false
+            cancel()
             return .none
         }
         points.append(contacts[0].at)
+        if hypot(contacts[0].at.x - points[0].x, contacts[0].at.y - points[0].y) > EdgeRecognizer.tapMovement { hasMoved = true }
         return .going
     }
 
-    mutating func cancel() { isDrawing = false }
+    mutating func cancel() {
+        isDrawing = false
+        holdsPointer = false
+    }
 }

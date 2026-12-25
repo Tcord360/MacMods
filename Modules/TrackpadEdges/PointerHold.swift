@@ -1,4 +1,4 @@
-// Keeps the pointer in place while a finger slides along an edge.
+// Keeps the pointer in place while a finger slides along an edge or draws a shape.
 
 import AppKit
 import os
@@ -20,6 +20,8 @@ enum PointerHold {
     private static var warped: TimeInterval = 0
     private static var moves = 0
     private static var furthest = 0.0
+    /// macOS puts the pointer on a whole point, which is up to 1.4 points from where it was.
+    private static let rounding = 1.5
     private static let log = Logger(subsystem: "com.tcord360.macmods.trackpad", category: "pointer")
 
     static func begin(at point: CGPoint) {
@@ -33,16 +35,16 @@ enum PointerHold {
 
     /// Holds it again, for when macOS let go of it. After it's put somewhere, macOS ignores the
     /// trackpad's movements for a quarter of a second, so doing that often enough keeps it still
-    /// by itself. It may ignore clicks then too, so that's only for a slide (`firmly`).
+    /// by itself. It may ignore clicks then too, so that's only for a finger that's sliding or drawing (`firmly`).
     static func keep(at point: CGPoint, firmly: Bool) {
         let time = ProcessInfo.processInfo.systemUptime
         let now = CGEvent(source: nil)?.location ?? point
         let away = Double(hypot(now.x - point.x, now.y - point.y))
-        if away > 0.5 {
+        if away > rounding {
             moves += 1
             furthest = max(furthest, away)
         }
-        guard away > 0.5 || firmly && time - warped > 0.08 else { return }
+        guard away > rounding || firmly && time - warped > 0.08 else { return }
         warped = time
         CGAssociateMouseAndMouseCursorPosition(0)
         CGWarpMouseCursorPosition(point)

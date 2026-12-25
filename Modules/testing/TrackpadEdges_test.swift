@@ -378,6 +378,16 @@ MainActor.assumeIsolated {
         let found = [false, true].map { ShapeMatcher.match(drawing(preset, reversed: $0), all)?.preset }
         Test.check("\(preset.label) is recognized, both ways around", found == [preset, preset], "\(found)")
     }
+    var pen = Drawing()
+    func draws(_ x: Double?, held: Bool = true, _ time: Double) -> Bool {
+        _ = pen.update(x.map { [Contact(id: 1, at: CGPoint(x: $0, y: 30))] } ?? [], isHeld: held, time: time)
+        return pen.holdsPointer
+    }
+    Test.check("the pointer is free without the key, also when it's pressed later", !draws(20, held: false, 0) && !draws(30, 0.1) && !draws(nil, 0.2))
+    Test.check("it waits while drawing", draws(20, 1) && !pen.hasMoved && draws(40, 1.1) && pen.hasMoved)
+    Test.check("and until the finger lifts when the key is let go first", draws(41, held: false, 1.2) && draws(42, held: false, 1.3) && !draws(nil, held: false, 1.4))
+    Test.check("something small lets go with the key", draws(20, 2) && !draws(21, held: false, 2.1) && !draws(nil, 2.2))
+    Test.check("a finger that keeps going is pointing", draws(20, 3) && !draws(40, 3.1 + Drawing.longest) && !draws(50, 3.2 + Drawing.longest))
     let circle = [DrawnShape(name: "Circle", preset: .circle)]
     Test.check("a square isn't a circle", ShapeMatcher.match(drawing(.square), circle) == nil)
     let half = Array(drawing(.circle).prefix(300))
@@ -413,6 +423,28 @@ MainActor.assumeIsolated {
     moved?[.left].areas[0].slide.steps = 8
     let again = moved.flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: JSONEncoder().encode($0)) }
     Test.check("and then each has its own", again == moved && again?[.left].areas[0].slide.steps == 8 && again?[.right].areas[0].slide.steps == 24)
+
+    var border = EdgeSettings()
+    border.onlyAtBorder = true
+    border[.corner(.topLeft)].taps = [TapAction(kind: .mute)]
+    Test.check("only on the border", border.place(at: CGPoint(x: 60, y: 0.6), pad) == .edge(.top, 0) && border.place(at: CGPoint(x: 60, y: 1.6), pad) == nil)
+    Test.check("also in the corners", border.place(at: CGPoint(x: 0, y: 6), pad) == .corner(.topLeft) && border.place(at: CGPoint(x: 6, y: 6), pad) == nil)
+    let borderAgain = (try? JSONEncoder().encode(border)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
+    Test.check("that's saved", borderAgain?.onlyAtBorder == true)
+
+    // Colors.
+    var colored = settings
+    colored[.left].areas[0].slide.color = SelectionColor("#3366CC")
+    colored.color = .area
+    let reread = (try? JSONEncoder().encode(colored)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
+    Test.check("colors are saved", reread == colored)
+    let leftSlide = colored[.left].areas[0].slide
+    Test.check("an area can have its own", SelectionColor.own(colored.selectionColor(leftSlide, at: .edge(.left, 0))) == SelectionColor("#3366CC"))
+    Test.check("or the color it has in the picture", colored.selectionColor(nil, at: .edge(.left, 0)) == colored.colors[.edge(.left, 0)])
+    UserDefaults.standard.set("purple", forKey: SelectionColor.sharedKey)
+    Test.check("or the same as all of MacMod's", settings.selectionColor(nil, at: .edge(.left, 0)) == .purple)
+    UserDefaults.standard.removeObject(forKey: SelectionColor.sharedKey)
+    Test.check("text on it can be read", Color.yellow.readable == .black && Color.white.readable == .black && Color.indigo.readable == .white && Color.black.readable == .white)
 
     // What a touch looks like in memory.
     var record = [UInt8](repeating: 0, count: 192)
@@ -509,7 +541,7 @@ MainActor.assumeIsolated {
         defer { try? FileManager.default.removeItem(at: Test.out.appendingPathComponent("trackpad-menu.txt")) }
         return ((try? String(contentsOf: Test.out.appendingPathComponent("trackpad-menu.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .newlines)
     }
-    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .menu, options: [option("one"), option("two"), option("three")])
+    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .menu, options: [option("one"), option("two"), option("three")], color: SelectionColor("yellow"))
     finger(CGPoint(x: 60, y: 77))
     Test.wait(0.5)
     Test.screenshot("trackpad-menu")
@@ -555,7 +587,7 @@ MainActor.assumeIsolated {
     // First with only one, because the same window has to grow for the rest.
     for count in [1, 4, ClipHistory.max] {
         let clips = Array(history.clips.prefix(count)), size = popupSize(clips)
-        row.show(clips, reversed: false)
+        row.show(clips, reversed: false, color: .blue)
         Test.wait(0.4)
         let frame = row.frame ?? .zero
         Test.check("\(count) copied things fit on the screen", screen.contains(frame) && abs(frame.width - size.width) < 1 && abs(frame.height - size.height) < 1,
@@ -707,12 +739,46 @@ MainActor.assumeIsolated {
     Test.check("with it, it does its action", chosen() == "circle")
     edges.recordsShape = true
     Test.key(58, .maskAlternate, down: true)
+    CGWarpMouseCursorPosition(still)
+    Test.wait(0.5)
+    for point in drawing(.zigzag).prefix(30) { finger(point) }
+    mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
+    finger(drawing(.zigzag)[30])
+    Test.wait(0.1)
+    let recording = CGEvent(source: nil)!.location
+    Test.check("the line shows while it's drawn", edges.sketch.points.count > 20 && edges.drawn.isEmpty, "\(edges.sketch.points.count)")
+    Test.check("and the pointer stays put", abs(recording.x - still.x) < 2 && abs(recording.y - still.y) < 2, "\(recording)")
+    Test.draw(NSHostingController(rootView: ShapeRecorder(edges: edges) { _ in }), "trackpad-drawing")
+    edges.recordsShape = true   // closing the preview turned it off
+    finger(nil)
+    Test.check("the line goes with the finger", edges.sketch.points.isEmpty)
     draw(drawing(.zigzag))
     Test.key(58, down: false)
     Test.wait(0.2)
     Test.check("a new shape can be drawn", edges.drawn.count > 3)
     Test.draw(NSHostingController(rootView: ShapeRecorder(edges: edges) { _ in }), "trackpad-draw")
     edges.recordsShape = false
+
+    // The pointer while drawing.
+    CGWarpMouseCursorPosition(still)
+    Test.wait(0.5)
+    Test.key(58, .maskAlternate, down: true)
+    var strayed = 0.0
+    // Not too many of them, because it's only a drawing for a few seconds.
+    for (step, point) in drawing(.circle).enumerated().filter({ $0.offset % 36 == 0 }) {
+        finger(point)
+        mouse(.mouseMoved, at: CGPoint(x: 500 + step, y: 300))
+        let now = CGEvent(source: nil)!.location
+        strayed = max(strayed, Double(hypot(now.x - still.x, now.y - still.y)))
+    }
+    Test.check("the pointer stays put while drawing", strayed < 2, "\(strayed)")
+    finger(nil)
+    Test.wait(0.3)
+    mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
+    let drawnAfter = CGEvent(source: nil)!.location
+    Test.check("and moves again after it, also with the key still down", abs(drawnAfter.x - 500) < 2, "\(drawnAfter)")
+    Test.key(58, down: false)
+    _ = chosen()
 
     // MARK: Code
 
