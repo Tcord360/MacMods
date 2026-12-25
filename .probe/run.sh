@@ -1,7 +1,7 @@
 #!/bin/bash
 sw_vers
 sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-mkdir -p out; clang -fobjc-arc -framework Cocoa .probe/probe.m -o out/p || exit 1
+mkdir -p out; clang -fno-objc-arc -framework Cocoa .probe/probe.m -o out/p || exit 1
 P=$PWD/out/p
 echo "### before"; defaults read -g | grep -i "apple\|NSColor"
 echo "### classes"; $P classes
