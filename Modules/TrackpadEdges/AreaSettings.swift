@@ -16,7 +16,7 @@ struct AreaSettings: View {
     var body: some View {
         if let edge {
             Section {
-                SlideSettings(edge: edge, slide: $area.slide)
+                SlideSettings(edge: edge, slide: $area.slide, logins: $edges.settings.logins, store: edges.logins)
             } header: {
                 HStack {
                     Text("\(edges.settings.label(place)): slide")
@@ -80,6 +80,8 @@ struct AreaSettings: View {
 private struct SlideSettings: View {
     let edge: Edge
     @Binding var slide: SlideAction
+    @Binding var logins: LoginOptions
+    let store: LoginStore
 
     var body: some View {
         Picker("Slide", selection: $slide.kind) {
@@ -87,6 +89,7 @@ private struct SlideSettings: View {
         }
         .onChange(of: slide.kind) { if slide.kind == .menu, slide.options.isEmpty { slide.options = SlideAction.firstOptions } }
         if slide.kind == .menu { OptionSettings(slide: $slide) }
+        if slide.kind == .logins { LoginSettings(store: store, options: $logins) }
         if slide.kind != .none {
             Picker(slide.kind.upLabel, selection: $slide.reversed) {
                 Text(edge.isHorizontal ? "Slide right" : "Slide up").tag(false)

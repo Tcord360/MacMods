@@ -53,7 +53,7 @@ final class TrackpadEdges: ObservableObject {
 
     private let live: OSAllocatedUnfairLock<Live>
     private let trackpads = Trackpads()
-    private let actions = ActionRunner()
+    private lazy var actions = ActionRunner(logins)
     private var tap: EventTap?
     private var watchdog: Timer?
     private var isOn = false
@@ -61,7 +61,10 @@ final class TrackpadEdges: ObservableObject {
     /// The size to draw: that of the built-in trackpad if there is one.
     var padSize: CGSize { (pads.first(where: \.builtIn) ?? pads.first)?.size ?? CGSize(width: 119, height: 80) }
 
-    init() {
+    let logins: LoginStore
+
+    init(logins: LoginStore = .shared) {
+        self.logins = logins
         let loaded = EdgeSettings.load()
         settings = loaded
         live = OSAllocatedUnfairLock(initialState: Live(settings: loaded))

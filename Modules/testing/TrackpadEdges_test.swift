@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -9,6 +10,22 @@ final class Seen {
     static var clicks = 0
     static var keys: [(code: Int64, flags: CGEventFlags)] = []
 }
+
+/// Stands in for the Secure Enclave, which GitHub's Macs don't have.
+final class SoftKeys: LoginKeys {
+    var asked = 0
+    func create() throws -> (saved: Data, open: P256.KeyAgreement.PublicKey) {
+        let key = P256.KeyAgreement.PrivateKey()
+        return (key.rawRepresentation, key.publicKey)
+    }
+    func unlock(_ saved: Data, _ reason: String, reuse: TimeInterval, _ done: @escaping (Result<LoginKeys.Agree, Error>) -> Void) {
+        asked += 1
+        done(Result { try P256.KeyAgreement.PrivateKey(rawRepresentation: saved) }.map { key in { try key.sharedSecretFromKeyAgreement(with: $0) } })
+    }
+    func lock() {}
+}
+
+final class Answer { var text: String?? }
 
 let pad = CGSize(width: 119, height: 80)
 
@@ -290,7 +307,7 @@ MainActor.assumeIsolated {
     Test.check("a shape of your own", ShapeMatcher.match(own.map { CGPoint(x: 20 + $0.x * 1.3, y: 30 + $0.y * 1.2) }, shapes)?.name == "Wave")
 
     var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-    for key in ["shapes", "usesNativePopups", "stopsOutside", "snapsToGrid", "showsFinger"] { old[key] = nil }
+    for key in ["shapes", "usesNativePopups", "stopsOutside", "logins", "snapsToGrid", "showsFinger"] { old[key] = nil }
     old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0]
     let kept = try? JSONDecoder().decode(EdgeSettings.self, from: JSONSerialization.data(withJSONObject: old))
     Test.check("a layout from the first version is kept", kept == settings)
@@ -318,7 +335,12 @@ MainActor.assumeIsolated {
     CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, watcher, 0), .commonModes)
 
     UserDefaults(suiteName: EdgeSettings.suite)?.removePersistentDomain(forName: EdgeSettings.suite)
+    let loginFile = Test.out.appendingPathComponent("trackpad-logins.json")
+    try? FileManager.default.removeItem(at: loginFile)
+    let keys = SoftKeys()
+    let store = LoginStore(loginFile, keys)
     let tool = TrackpadEdgesTool()
+    tool.edges = TrackpadEdges(logins: store)
     let edges = tool.edges
     tool.start()
     Test.wait(0.5)
@@ -431,6 +453,66 @@ MainActor.assumeIsolated {
     Test.wait(0.3)
     Test.check("and leaving the area pastes nothing", Seen.keys.count == 1)
 
+    // MARK: Logins
+
+    let csv = "Title,URL,Username,Password,Notes,OTPAuth\r\nexample.com (me@example.com),https://example.com/,me@example.com,\"a,\"\"b\"\"\",\"two\nlines\",\r\n,https://steam.example,sam,Pa$s é1,,\r\nWithout,https://x.example,nobody,,,\r\n"
+    let imports = ImportedLogin.read(csv)
+    Test.check("logins are read from Apple Passwords' file", imports.map { [$0.name, $0.username, $0.password] } == [["example.com", "me@example.com", "a,\"b\""], ["steam.example", "sam", "Pa$s é1"]], "\(imports.count)")
+    for login in imports { try! store.add(name: login.name, username: login.username, password: login.password) }
+    let written = (try? String(contentsOf: loginFile, encoding: .utf8)) ?? ""
+    let mode = (try? FileManager.default.attributesOfItem(atPath: loginFile.path)[.posixPermissions] as? Int) ?? 0
+    Test.check("no password is in the file, and only you can open it", written.contains("sam") && !written.contains("Pa$s") && mode == 0o600)
+    Test.check("adding doesn't ask for Touch ID", keys.asked == 0)
+    try! store.move(store.logins[1].id, to: 0)
+    try! store.update(store.logins[0].id, name: "Steam", username: "sam", password: nil)
+    let reopened = LoginStore(loginFile, keys)
+    Test.check("the order and names are kept", reopened.logins.map(\.name) == ["Steam", "example.com"])
+
+    // Fields of this app itself, which then has to be the one in front.
+    let nameField = NSTextField(frame: CGRect(x: 20, y: 90, width: 260, height: 24))
+    let secretField = NSSecureTextField(frame: CGRect(x: 20, y: 50, width: 260, height: 24))
+    let notes = NSTextView(frame: CGRect(x: 20, y: 5, width: 260, height: 40))
+    let form = NSWindow(contentRect: CGRect(x: 200, y: 300, width: 300, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+    form.isReleasedWhenClosed = false
+    for view in [nameField, secretField, notes] { form.contentView?.addSubview(view) }
+    nameField.nextKeyView = secretField
+    @MainActor func fill(_ first: NSView, _ options: LoginOptions = LoginOptions()) -> String? {
+        nameField.stringValue = ""
+        secretField.stringValue = ""
+        notes.string = ""
+        NSApp.activate(ignoringOtherApps: true)
+        form.makeKeyAndOrderFront(nil)
+        form.makeFirstResponder(first)
+        Test.wait(0.5)
+        let answer = Answer()
+        Task { @MainActor in answer.text = .some(await LoginFiller.fill(store.logins[0], from: store, options)) }
+        _ = Test.wait(upTo: 12) { answer.text != nil }
+        Test.wait(0.3)
+        return answer.text ?? "no answer"
+    }
+    NSApp.setActivationPolicy(.regular)
+    var told = fill(nameField)
+    print("In front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing")")
+    Test.check("a login is filled in from the name field", told == nil && nameField.stringValue == "sam" && secretField.stringValue == "Pa$s é1", "\(told ?? "fine"), \(nameField.stringValue), \(secretField.stringValue.count) characters")
+    told = fill(secretField)
+    Test.check("or only the password, from its field", told == nil && nameField.stringValue.isEmpty && secretField.stringValue == "Pa$s é1", told ?? "fine")
+    told = fill(notes)
+    Test.check("and never in a text", told != nil && notes.string.isEmpty && secretField.stringValue.isEmpty, "\(told ?? "fine"), \(notes.string.count) characters")
+    nameField.nextKeyView = notes
+    told = fill(nameField)
+    Test.check("without a password field, the password stays out", told != nil && !(notes.string + nameField.stringValue).contains("Pa$s") && nameField.stringValue.contains("sam"), told ?? "fine")
+    form.orderOut(nil)
+    NSApp.setActivationPolicy(.accessory)
+    Test.wait(0.5)
+
+    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .logins)
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 58, y: 77))
+    Test.screenshot("trackpad-logins")
+    finger(CGPoint(x: 58, y: 40))
+    finger(nil)
+    Test.draw(NSHostingController(rootView: LoginImporter(store: store, file: ImportedFile(url: URL(fileURLWithPath: "/tmp/Passwords.csv"), logins: imports))), "trackpad-import")
+    Test.draw(NSHostingController(rootView: LoginEditor(store: store, draft: EditedLogin(store.logins[0]))), "trackpad-login")
+
     // MARK: Popups
 
     print("Desktops: \(String(describing: Previews.desktops()))")
@@ -540,11 +622,12 @@ MainActor.assumeIsolated {
     edges.settings[.corner(.bottomRight)].taps = [TapAction(kind: .lockScreen), TapAction(pattern: "..", kind: .app, target: "/System/Applications/Calculator.app")]
     while let spot = edges.settings[.bottom].insertion(at: 0.1, max: 4, minLength: 0.06) { edges.settings[.bottom].insert(EdgeArea(taps: [TapAction(kind: .shortcut)]), spot) }
     edges.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    edges.settings[.edge(.left, 0)].slide = SlideAction(kind: .logins)
     edges.settings.shapes.shapes = [DrawnShape(name: "Circle", preset: .circle, action: TapAction(kind: .playPause)), DrawnShape(name: "Zigzag", preset: .zigzag)]
     edges.settings.showsFinger = true
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
-    for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {
+    for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0)), ("logins", .edge(.left, 0))] {
         let view = TrackpadSettingsView(edges: edges, selection: place, height: 1700)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
     }

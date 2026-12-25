@@ -165,6 +165,7 @@ struct EdgeSettings: Codable, Equatable {
     var shapes = ShapeSettings()
     /// Volume and brightness show macOS's own popup.
     var usesNativePopups = false
+    var logins = LoginOptions()
     /// Any slide stops when the finger leaves its strip.
     var stopsOutside = false
     /// In the editor: whether areas snap into place, and whether your finger is shown.
@@ -182,6 +183,7 @@ struct EdgeSettings: Codable, Equatable {
         haptics = try saved.decode(HapticSettings.self, forKey: .haptics)
         shapes = try saved.decodeIfPresent(ShapeSettings.self, forKey: .shapes) ?? ShapeSettings()
         usesNativePopups = try saved.decodeIfPresent(Bool.self, forKey: .usesNativePopups) ?? false
+        logins = try saved.decodeIfPresent(LoginOptions.self, forKey: .logins) ?? LoginOptions()
         stopsOutside = try saved.decodeIfPresent(Bool.self, forKey: .stopsOutside) ?? false
         snapsToGrid = try saved.decodeIfPresent(Bool.self, forKey: .snapsToGrid) ?? true
         showsFinger = try saved.decodeIfPresent(Bool.self, forKey: .showsFinger) ?? false

@@ -12,7 +12,7 @@ final class TrackpadEdgesTool: NSObject, MacModPlugin {
     let blurb = "Makes the edges and corners of the trackpad sliders and buttons, for volume, brightness, apps, shortcuts and more."
     let canStopLive = true
 
-    let edges = TrackpadEdges()
+    var edges = TrackpadEdges()
 
     func attach(host: MacModHost) { ModHost.host = host }
     func start() { edges.start() }
@@ -111,7 +111,7 @@ struct TrackpadSettingsView: View {
             } header: {
                 Text("General")
             } footer: {
-                SectionNote("macOS decides where its own popup shows, and always goes in 16 steps. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. An option slider and pasting always cancel when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
+                SectionNote("macOS decides where its own popup shows, and always goes in 16 steps. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. A slide with a list to choose from always cancels when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
             }
         }
         .formStyle(.grouped)
