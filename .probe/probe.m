@@ -18,12 +18,19 @@ int main(int argc,char**argv){@autoreleasepool{
   unsigned k;Method*m=class_copyMethodList(object_getClass(NSColor.class),&k);for(unsigned i=0;i<k;i++){const char*s=sel_getName(method_getName(m[i])); if(strcasestr(s,"accent")||strcasestr(s,"hardware")||strcasestr(s,"highlight"))printf("NSColor + %s %s\n",s,method_getTypeEncoding(m[i]));}
   return 0; }
  if([mode isEqual:@"notify"]){ for(NSString*x in @[@"AppleColorPreferencesChangedNotification",@"AppleAquaColorVariantChanged"]) [NSDistributedNotificationCenter.defaultCenter postNotificationName:x object:nil userInfo:nil deliverImmediately:YES]; [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.3]]; return 0; }
- if([mode isEqual:@"save"]){
+ if([mode isEqual:@"names"]||[mode isEqual:@"save"]||[mode isEqual:@"set"]||[mode isEqual:@"get"]){
   dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",RTLD_NOW);
-  Class c=NSClassFromString(@"SLSIconAppearanceConfiguration"); id o=nil;
-  for(NSString*s in @[@"currentConfiguration",@"current",@"sharedConfiguration"]) if(!o&&[c respondsToSelector:NSSelectorFromString(s)]){ o=((id(*)(id,SEL))objc_msgSend)(c,NSSelectorFromString(s)); printf("from +%s\n",s.UTF8String);}
-  if(!o)o=[[c alloc] init]; printf("obj %s\n",[[o description] UTF8String]);
-  if([o respondsToSelector:@selector(save)]){ ((void(*)(id,SEL))objc_msgSend)(o,@selector(save)); puts("saved"); } else puts("no save");
+  Class c=NSClassFromString(@"SLSIconAppearanceConfiguration");
+  if([mode isEqual:@"names"]){ for(unsigned i=0;i<16;i++){ NSString*n=((id(*)(id,SEL,unsigned))objc_msgSend)(c,@selector(localizedNameForTintColorName:),i); printf("name %u %s\n",i,n.description.UTF8String);} 
+   ((void(*)(id,SEL,id))objc_msgSend)(c,@selector(enumerateTintColorNames:),^(unsigned n,void*x){printf("enum %u\n",n);}); return 0;}
+  id o=((id(*)(id,SEL))objc_msgSend)(c,@selector(fetchCurrentIconAppearanceConfiguration));
+  #define U(s) ((unsigned(*)(id,SEL))objc_msgSend)(o,@selector(s))
+  CGColorRef k=((CGColorRef(*)(id,SEL))objc_msgSend)(o,@selector(otherIconTintColor));
+  printf("current theme=%u tint=%u appearance=%u other=%s\n",U(iconAppearanceTheme),U(iconTintColorName),U(appearanceTheme),k?[[(id)k description] UTF8String]:"nil");
+  if([mode isEqual:@"get"])return 0;
+  if([mode isEqual:@"set"]){ CGColorRef q=CGColorCreateSRGB(atof(argv[3]),atof(argv[4]),atof(argv[5]),1);
+   ((void(*)(id,SEL,CGColorRef))objc_msgSend)(o,@selector(setOtherIconTintColor:),q); ((void(*)(id,SEL,unsigned))objc_msgSend)(o,@selector(setIconTintColorName:),atoi(argv[2])); }
+  ((void(*)(id,SEL))objc_msgSend)(o,@selector(save)); puts("saved");
   [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.5]]; return 0; }
  if([mode isEqual:@"watch"]){
   [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
