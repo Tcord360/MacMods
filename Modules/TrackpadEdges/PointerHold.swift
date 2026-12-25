@@ -20,8 +20,10 @@ enum PointerHold {
         CGWarpMouseCursorPosition(point)
     }
 
-    /// Puts it back, for when it moved after all.
+    /// Puts it back, for when it moved after all. macOS can let go of the pointer by itself, so this
+    /// also holds it again.
     static func keep(at point: CGPoint) {
+        CGAssociateMouseAndMouseCursorPosition(0)
         guard let now = CGEvent(source: nil)?.location, abs(now.x - point.x) > 0.5 || abs(now.y - point.y) > 0.5 else { return }
         CGWarpMouseCursorPosition(point)
     }
