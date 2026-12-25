@@ -350,6 +350,20 @@ MainActor.assumeIsolated {
     let shapes = all + [DrawnShape(name: "Wave", drawn: ShapeMatcher.normalized(own))]
     Test.check("a shape of your own", ShapeMatcher.match(own.map { CGPoint(x: 20 + $0.x * 1.3, y: 30 + $0.y * 1.2) }, shapes)?.name == "Wave")
 
+    // The picture of the fingers in Settings.
+    let live = LiveTouches()
+    let one = Contact(id: 1, at: CGPoint(x: 20, y: 20)), two = Contact(id: 2, at: CGPoint(x: 60, y: 20))
+    live.update([one, two], 10)
+    live.update([two], 10.01)
+    Test.check("a finger that's lost for a moment doesn't flicker", live.contacts == [one, two])
+    live.update([Contact(id: 3, at: CGPoint(x: 21, y: 20)), two], 10.02)
+    Test.check("and is there once when it's back", live.contacts.map(\.id) == [2, 3])
+    live.update([two], 10.2)
+    Test.check("a finger that's gone goes", live.contacts == [two])
+    live.update([], 10.21)
+    Test.wait(0.2)
+    Test.check("also the last one", live.contacts.isEmpty)
+
     var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
     for key in ["shapes", "usesNativePopups", "stopsOutside", "logins", "snapsToGrid", "showsFinger"] { old[key] = nil }
     old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0]
