@@ -265,13 +265,31 @@ final class AppUpdater: ObservableObject {
         }
     }
 
+    /// Gets one of the large files.
+    var getFile: (URLRequest) async throws -> (URL, URLResponse) = { try await URLSession.shared.download(for: $0) }
+    /// Seconds to wait before each next try of a download.
+    var downloadPauses: [Double] = [2, 4, 8, 15]
+
+    /// A release is gone for a few seconds while a new build replaces it, so a file that isn't
+    /// there is tried again for a while.
+    func download(_ url: String, name: String) async throws -> URL {
+        for pause in downloadPauses {
+            let (file, response) = try await getFile(request(url))
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200 { return file }
+            guard code == 404 || code >= 500 else { break }
+            try await Task.sleep(for: .seconds(pause))
+        }
+        let (file, response) = try await getFile(request(url))
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw AppUpdateError("The \(name) from GitHub failed (\(code)). Try again in a minute.") }
+        return file
+    }
+
     private func installModule(_ module: ModuleRelease) async throws {
         guard let source = ModuleSource.source(module.id) else { return }
         let fm = FileManager.default
-        let (downloaded, response) = try await URLSession.shared.download(for: request(source.releaseBase + module.file))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw AppUpdateError("The \(source.name) download from GitHub failed.")
-        }
+        let downloaded = try await download(source.releaseBase + module.file, name: "\(source.name) download")
         let work = fm.temporaryDirectory.appendingPathComponent("MacModsModule-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
@@ -307,10 +325,7 @@ final class AppUpdater: ObservableObject {
     private func installHostAndRestart() async throws {
         let appURL = Bundle.main.bundleURL
         let fm = FileManager.default
-        let (downloaded, response) = try await URLSession.shared.download(for: request(hostBase + "MacMods-app.zip"))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw AppUpdateError("The download from GitHub failed.")
-        }
+        let downloaded = try await download(hostBase + "MacMods-app.zip", name: "download")
         let work = fm.temporaryDirectory.appendingPathComponent("MacModsUpdate-\(UUID().uuidString)")
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         let zip = work.appendingPathComponent("update.zip")
