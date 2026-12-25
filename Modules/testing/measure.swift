@@ -34,11 +34,11 @@ MainActor.assumeIsolated {
     let place = FileManager.default.temporaryDirectory.appendingPathComponent("measure"); try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
     let library = WallpaperLibrary(folder: place.appendingPathComponent("l"), suite: "measure-test")
     let engine = WallpaperEngine(library: library); engine.batteryLevel = { nil }; library.onChange = { engine.sync() }; engine.start()
-    func run(_ w: @escaping @MainActor () async -> Void) { var d = false; Task { @MainActor in await w(); d = true }; _ = Test.wait(upTo: 200) { d } }
+    @MainActor func run(_ w: @escaping @MainActor () async -> Void) { var d = false; Task { @MainActor in await w(); d = true }; _ = Test.wait(upTo: 200) { d } }
     let v = place.appendingPathComponent("v.mp4")
     run { try! await video(v); await library.add([v]) }
     _ = Test.script("tell application \"Finder\" to close every window")
-    func m(_ what: String) { Test.wait(5); let a = cpu(); Test.wait(20); let b = cpu()
+    @MainActor func m(_ what: String) { Test.wait(5); let a = cpu(); Test.wait(20); let b = cpu()
         print("MEASURE \(what): " + b.keys.sorted().map { "\($0) \(String(format: "%.1f", (b[$0]! - (a[$0] ?? 0)) * 5))%" }.joined(separator: ", ") + " playing=\(library.items.first.map { engine.isPlaying($0.id) } ?? false)") }
     m("nothing")
     library.choices.setDesktop(library.items[0].id)

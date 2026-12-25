@@ -19,7 +19,7 @@ final class LockScreenVideo {
     static let subcategoryID = "7C0D3A60-51D2-4E0B-9B7E-6D61636D6F66"
     private static let pathKey = "AerialManifestLocalPathOverride"
     private static let forceKey = "AerialManifestForceLocal"
-    static let sourceAttribute = "SourceURL"
+    nonisolated static let sourceAttribute = "SourceURL"
 
     static var isSupported: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 }
 
