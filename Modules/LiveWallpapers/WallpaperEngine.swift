@@ -56,7 +56,7 @@ enum PauseReason: String, CaseIterable {
         case .asleep: return "Paused, the screen is off"
         case .locked: return "Paused, the Mac is locked"
         case .lowPower: return "Paused in Low Power Mode"
-        case .battery: return "Paused on battery"
+        case .battery: return "Paused to save the battery"
         case .hot: return "Paused, the Mac is hot"
         case .covered: return "Paused while windows cover it"
         }
@@ -74,6 +74,7 @@ final class WallpaperEngine: ObservableObject {
     private struct Playback {
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
+        let file: URL
     }
 
     let library: WallpaperLibrary
@@ -90,7 +91,7 @@ final class WallpaperEngine: ObservableObject {
     private var powerSource: CFRunLoopSource?
     private var timer: Timer?
     /// For the tests, which run on a Mac without a battery.
-    var onBattery: () -> Bool = WallpaperEngine.isOnBattery
+    var batteryLevel: () -> Int? = WallpaperEngine.levelOnBattery
 
     init(library: WallpaperLibrary) { self.library = library }
 
@@ -137,9 +138,18 @@ final class WallpaperEngine: ObservableObject {
         if let powerSource { CFRunLoopAddSource(CFRunLoopGetMain(), powerSource, .commonModes) }
     }
 
-    nonisolated static func isOnBattery() -> Bool {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return false }
-        return IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey
+    /// How full the battery is in percent, or nil while the Mac is plugged in.
+    nonisolated static func levelOnBattery() -> Int? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey else { return nil }
+        let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] ?? []
+        for source in sources {
+            guard let about = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  about[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                  let now = about[kIOPSCurrentCapacityKey] as? Int, let full = about[kIOPSMaxCapacityKey] as? Int, full > 0 else { continue }
+            return now * 100 / full
+        }
+        return 100
     }
 
     // MARK: Windows
@@ -167,7 +177,8 @@ final class WallpaperEngine: ObservableObject {
         for (place, want) in wanted {
             if let window = windows[place] {
                 if window.frame != want.screen.frame { window.setFrame(want.screen.frame, display: true) }
-                if window.itemID != want.item.id { show(want.item, in: window, on: want.screen) }
+                let isOld = want.item.isVideo && playbacks[want.item.id]?.file != library.desktopFile(of: want.item)
+                if window.itemID != want.item.id || isOld { show(want.item, in: window, on: want.screen) }
             } else {
                 let window = WallpaperWindow(everySpace: place.space == nil)
                 window.setFrame(want.screen.frame, display: false)
@@ -211,13 +222,18 @@ final class WallpaperEngine: ObservableObject {
     }
 
     private func playback(of item: WallpaperItem) -> Playback {
-        if let playback = playbacks[item.id] { return playback }
+        let file = library.desktopFile(of: item)
+        let old = playbacks[item.id]
+        if let old, old.file == file { return old }
+        // Another frame rate is another file.
+        old?.player.pause()
+        old?.looper.disableLooping()
         let player = AVQueuePlayer()
         player.isMuted = true
         // Or the screen would never turn off.
         player.preventsDisplaySleepDuringVideoPlayback = false
         player.allowsExternalPlayback = false
-        let playback = Playback(player: player, looper: AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: library.desktopFile(of: item))))
+        let playback = Playback(player: player, looper: AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file)), file: file)
         playbacks[item.id] = playback
         return playback
     }
@@ -233,7 +249,7 @@ final class WallpaperEngine: ObservableObject {
         if isAsleep { return .asleep }
         if isLocked { return .locked }
         if process.isLowPowerModeEnabled { return .lowPower }
-        if library.pauseOnBattery && onBattery() { return .battery }
+        if let level = batteryLevel(), library.pauseBelow == 100 || level < library.pauseBelow { return .battery }
         if process.thermalState == .serious || process.thermalState == .critical { return .hot }
         return nil
     }
@@ -258,11 +274,11 @@ final class WallpaperEngine: ObservableObject {
         let shown = hasVideo ? reason : nil
         if shown != paused { paused = shown }
 
-        // Nothing tells when another app's window moves, so look every 2 seconds, unless it makes no difference.
+        // Nothing tells when another app's window moves, so look every few seconds, unless it makes no difference.
         let needsTimer = hasVideo && reasonForAll == nil
         if needsTimer, timer == nil {
-            let new = Timer(timeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.updatePlayback() } }
-            new.tolerance = 0.5
+            let new = Timer(timeInterval: 2.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.updatePlayback() } }
+            new.tolerance = 1
             RunLoop.main.add(new, forMode: .common)
             timer = new
         } else if !needsTimer {
@@ -291,7 +307,7 @@ enum Coverage {
     static func isCovered(_ screen: NSScreen, by windows: [CGRect]) -> Bool {
         let top = NSScreen.screens.first?.frame.height ?? screen.frame.height
         let usable = screen.visibleFrame
-        return share(of: CGRect(x: usable.minX, y: top - usable.maxY, width: usable.width, height: usable.height), under: windows) >= 0.97
+        return share(of: CGRect(x: usable.minX, y: top - usable.maxY, width: usable.width, height: usable.height), under: windows) >= 0.9
     }
 
     /// The part of `area` under `windows`, from 0 to 1, measured at 32 by 32 points.

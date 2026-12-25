@@ -13,6 +13,19 @@ struct WallpaperItem: Codable, Identifiable, Equatable {
     var isVideo: Bool
     /// The original's file name in the item's folder.
     var original: String
+    /// The original's frames a second. Not there yet for wallpapers from before this was kept.
+    var rate: Double?
+    /// The frames a second you set, for the desktop and for the lock screen.
+    var desktopRate: Int?
+    var lockRate: Int?
+
+    /// Fewer than this looks broken rather than calm.
+    static let lowestRate = 10
+    static let usualRate = 30
+
+    var highestRate: Int { max(1, Int((rate ?? Double(Self.usualRate)).rounded())) }
+    var rateOnDesktop: Int { min(desktopRate ?? Self.usualRate, highestRate) }
+    var rateOnLockScreen: Int { min(lockRate ?? Self.usualRate, highestRate) }
 }
 
 /// Which wallpaper goes where. A Space wins over its display, and a display over the default.
@@ -55,9 +68,12 @@ final class WallpaperLibrary: ObservableObject {
 
     @Published private(set) var items: [WallpaperItem] = []
     @Published var choices = WallpaperChoices() { didSet { if choices != oldValue { save(); onChange?() } } }
-    @Published var pauseOnBattery = true { didSet { if pauseOnBattery != oldValue { save(); onChange?() } } }
+    /// On battery, videos pause below this percentage. 0 is never, 100 always.
+    @Published var pauseBelow = 20 { didSet { if pauseBelow != oldValue { save(); onChange?() } } }
     /// What's being added right now, from 0 to 1.
     @Published private(set) var adding: (name: String, progress: Double)?
+    /// The video that gets a new copy for another frame rate.
+    @Published private(set) var preparing: (id: String, progress: Double)?
     @Published var problem: String?
     /// The one the buttons in Settings are about.
     @Published var selected: String?
@@ -75,13 +91,29 @@ final class WallpaperLibrary: ObservableObject {
         if let data = store.data(forKey: "choices"), let saved = try? JSONDecoder().decode(WallpaperChoices.self, from: data) {
             choices = saved
         }
-        pauseOnBattery = store.object(forKey: "pauseOnBattery") as? Bool ?? true
+        // Before, it was always or never.
+        pauseBelow = store.object(forKey: "pauseBelow") as? Int ?? (store.object(forKey: "pauseOnBattery") as? Bool == false ? 0 : 20)
+        Task { await readMissingRates() }
+    }
+
+    private func readMissingRates() async {
+        for item in items where item.isVideo && item.rate == nil {
+            guard let rate = await Self.rate(of: original(of: item)), let index = items.firstIndex(where: { $0.id == item.id }) else { continue }
+            items[index].rate = rate
+            save()
+        }
+    }
+
+    nonisolated private static func rate(of video: URL) async -> Double? {
+        guard let track = try? await AVURLAsset(url: video).loadTracks(withMediaType: .video).first,
+              let rate = try? await track.load(.nominalFrameRate), rate > 0 else { return nil }
+        return Double(rate)
     }
 
     private func save() {
         store.set(try? JSONEncoder().encode(items), forKey: "items")
         store.set(try? JSONEncoder().encode(choices), forKey: "choices")
-        store.set(pauseOnBattery, forKey: "pauseOnBattery")
+        store.set(pauseBelow, forKey: "pauseBelow")
     }
 
     func item(_ id: String?) -> WallpaperItem? { id.flatMap { id in items.first { $0.id == id } } }
@@ -90,10 +122,64 @@ final class WallpaperLibrary: ObservableObject {
     func original(of item: WallpaperItem) -> URL { folder(of: item.id).appendingPathComponent(item.original) }
     func thumbnail(of item: WallpaperItem) -> URL { folder(of: item.id).appendingPathComponent("thumbnail.jpg") }
 
-    /// What the desktop shows: the light copy of a video, or the picture itself.
+    /// The light copy of a video, at the frame rate you set.
+    private func lightCopy(of item: WallpaperItem) -> URL {
+        folder(of: item.id).appendingPathComponent(item.desktopRate.map { "desktop-\($0).mov" } ?? "desktop.mov")
+    }
+
+    private func lightCopies(of item: WallpaperItem) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder(of: item.id), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("desktop") }
+    }
+
+    /// What the desktop shows: the light copy of a video, or the picture itself. While a copy for
+    /// another frame rate is made, that's the one from before.
     func desktopFile(of item: WallpaperItem) -> URL {
-        let light = folder(of: item.id).appendingPathComponent("desktop.mov")
-        return item.isVideo && FileManager.default.fileExists(atPath: light.path) ? light : original(of: item)
+        guard item.isVideo else { return original(of: item) }
+        let wanted = lightCopy(of: item)
+        return FileManager.default.fileExists(atPath: wanted.path) ? wanted : lightCopies(of: item).first ?? original(of: item)
+    }
+
+    // MARK: Frame rates
+
+    func setRate(_ rate: Int, of id: String, on place: Place) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let rate = min(max(rate, WallpaperItem.lowestRate), items[index].highestRate)
+        if place != .lockScreen { items[index].desktopRate = rate }
+        if place != .desktop { items[index].lockRate = rate }
+        save()
+        onChange?()
+        if place != .lockScreen { prepareCopies() }
+    }
+
+    /// Makes the copies that are missing. A copy with fewer frames saves more than skipping frames
+    /// while playing: the video chip has less to decode.
+    private func prepareCopies() {
+        guard preparing == nil else { return }
+        Task {
+            while let item = items.first(where: { $0.isVideo && $0.desktopRate != nil && !FileManager.default.fileExists(atPath: lightCopy(of: $0).path) }) {
+                preparing = (item.id, 0)
+                let output = lightCopy(of: item), new = folder(of: item.id).appendingPathComponent("new.mov")
+                do {
+                    try await VideoEncoder.encode(original(of: item), to: new, for: .desktop(longEdge: VideoEncoder.screenEdge, rate: item.rateOnDesktop)) { [weak self] done in
+                        Task { @MainActor in if self?.preparing != nil { self?.preparing = (item.id, done) } }
+                    }
+                    try FileManager.default.moveItem(at: new, to: output)
+                } catch {
+                    guard let index = items.firstIndex(where: { $0.id == item.id }) else { continue }   // removed meanwhile
+                    problem = "The frame rate of \(item.name) couldn't be changed: \(error.localizedDescription)"
+                    // Back to the copy that's there.
+                    items[index].desktopRate = lightCopies(of: item).first.flatMap { Int($0.deletingPathExtension().lastPathComponent.dropFirst("desktop-".count)) }
+                    save()
+                    break
+                }
+                onChange?()   // the desktop takes the new copy
+                if let now = self.item(item.id) {
+                    for old in lightCopies(of: now) where old.lastPathComponent != desktopFile(of: now).lastPathComponent { try? FileManager.default.removeItem(at: old) }
+                }
+            }
+            preparing = nil
+        }
     }
 
     // MARK: Adding and removing
@@ -123,7 +209,7 @@ final class WallpaperLibrary: ObservableObject {
 
         let id = UUID().uuidString
         let place = folder(of: id)
-        let item = WallpaperItem(id: id, name: url.deletingPathExtension().lastPathComponent, isVideo: isVideo,
+        var item = WallpaperItem(id: id, name: url.deletingPathExtension().lastPathComponent, isVideo: isVideo,
                                  original: "original.\(url.pathExtension.lowercased())")
         do {
             try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
@@ -131,7 +217,10 @@ final class WallpaperLibrary: ObservableObject {
             // On the same disk this is a clone, which takes no extra space.
             try await Task.detached { try FileManager.default.copyItem(at: url, to: copy) }.value
             try await Self.makeThumbnail(of: copy, isVideo: isVideo, at: thumbnail(of: item))
-            if isVideo { try await makeLight(copy, name: item.name, at: place.appendingPathComponent("desktop.mov")) }
+            if isVideo {
+                item.rate = await Self.rate(of: copy)
+                try await makeLight(copy, name: item.name, at: lightCopy(of: item), rate: item.rateOnDesktop)
+            }
             return item
         } catch {
             try? FileManager.default.removeItem(at: place)
@@ -140,11 +229,10 @@ final class WallpaperLibrary: ObservableObject {
     }
 
     /// A copy that costs little to play: made for this Mac's video chip, no larger than the
-    /// biggest screen and at most 30 frames a second.
-    private func makeLight(_ video: URL, name: String, at output: URL) async throws {
-        let edge = NSScreen.screens.map { Int(max($0.frame.width, $0.frame.height) * $0.backingScaleFactor) }.max() ?? 2560
+    /// biggest screen and with the frame rate that's set, usually 30.
+    private func makeLight(_ video: URL, name: String, at output: URL, rate: Int) async throws {
         do {
-            try await VideoEncoder.encode(video, to: output, for: .desktop(longEdge: min(edge, 3840))) { [weak self] done in
+            try await VideoEncoder.encode(video, to: output, for: .desktop(longEdge: VideoEncoder.screenEdge, rate: rate)) { [weak self] done in
                 Task { @MainActor in if self?.adding != nil { self?.adding = (name, done) } }
             }
         } catch {

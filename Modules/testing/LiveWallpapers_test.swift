@@ -89,7 +89,7 @@ MainActor.assumeIsolated {
 
     let library = WallpaperLibrary(folder: place.appendingPathComponent("library"), suite: suite)
     let tool = LiveWallpapersTool(library: library, lockVideo: lockVideo)
-    tool.engine.onBattery = { false }
+    tool.engine.batteryLevel = { nil }
     tool.start()
     print("Displays: \(NSScreen.screens.map(\.uuid)), Spaces: \(Spaces.all())")
     Test.check("nothing covers macOS's wallpaper at first", tool.engine.windows.isEmpty)
@@ -149,16 +149,40 @@ MainActor.assumeIsolated {
     Test.check("pauses when covered", Test.wait(upTo: 5) { !tool.engine.isPlaying(r.id) && tool.engine.paused == .covered })
     cover.close()
     Test.check("goes on when uncovered", Test.wait(upTo: 5) { tool.engine.isPlaying(r.id) })
-    tool.engine.onBattery = { true }
+    tool.engine.batteryLevel = { 19 }
     tool.engine.updatePlayback()
-    Test.check("pauses on battery", !tool.engine.isPlaying(r.id) && tool.engine.paused == .battery)
-    library.pauseOnBattery = false
-    Test.check("unless you don't want that", tool.engine.isPlaying(r.id))
-    tool.engine.onBattery = { false }
+    Test.check("pauses below 20% battery", !tool.engine.isPlaying(r.id) && tool.engine.paused == .battery)
+    tool.engine.batteryLevel = { 20 }
+    tool.engine.updatePlayback()
+    Test.check("plays with more", tool.engine.isPlaying(r.id))
+    library.pauseBelow = 100
+    Test.check("or always pauses on battery", !tool.engine.isPlaying(r.id))
+    library.pauseBelow = 0
+    tool.engine.batteryLevel = { 1 }
+    tool.engine.updatePlayback()
+    Test.check("or never", tool.engine.isPlaying(r.id))
+    tool.engine.batteryLevel = { nil }
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
     Test.check("pauses when the screen turns off", Test.wait(upTo: 2) { !tool.engine.isPlaying(r.id) })
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
     Test.check("and goes on after", Test.wait(upTo: 2) { tool.engine.isPlaying(r.id) })
+
+    // Another frame rate.
+    Test.check("knows the video's own frame rate", library.items[0].highestRate == 60, "\(library.items[0].rate ?? 0)")
+    library.setRate(12, of: r.id, on: .desktop)
+    Test.check("makes a copy for another frame rate", Test.wait(upTo: 30) { library.preparing == nil }, library.problem ?? "")
+    run {
+        let file = library.desktopFile(of: library.items[0])
+        let track = try? await AVURLAsset(url: file).loadTracks(withMediaType: .video).first
+        let rate = (try? await track?.load(.nominalFrameRate)) ?? 0
+        Test.check("with that rate", abs(rate - 12) < 0.5, "\(rate), \(file.lastPathComponent)")
+    }
+    Test.check("without keeping the one from before", !fm.fileExists(atPath: light.path))
+    Test.check("and plays it", Test.wait(upTo: 5) { tool.engine.isPlaying(r.id) })
+    Test.wait(1)
+    Test.check("in sight", seen() == "red", seen())
+    library.setRate(500, of: r.id, on: .lockScreen)
+    Test.check("never more than the video has", library.items[0].rateOnLockScreen == 60 && library.items[0].rateOnDesktop == 12)
 
     // A second Space, made the way a person does.
     /// A button in Mission Control, which the Dock shows.
@@ -310,6 +334,7 @@ MainActor.assumeIsolated {
         let withDownload = afterRefresh()
         Test.check("and a new download takes over", withDownload == ["apple-1", LockScreenVideo.assetID], "\(withDownload)")
     }
+    library.selected = g.id
     Test.draw(tool.makeSettingsController(), "livewallpapers-settings")
     library.choices.lockScreen = nil
     Test.check("taking it off leaves nothing behind", !fm.fileExists(atPath: video.path) && !fm.fileExists(atPath: ours.path)
@@ -321,7 +346,7 @@ MainActor.assumeIsolated {
     Test.wait(0.5)
     Test.check("a removed wallpaper leaves the desktop", tool.engine.windows.isEmpty && library.choices.everywhere == nil)
     let again = WallpaperLibrary(folder: library.folder, suite: suite)
-    Test.check("the rest is still there after a restart", again.items == [g, b])
+    Test.check("the rest is still there after a restart", again.items == [g, b] && again.pauseBelow == 0)
     library.choices.everywhere = g.id
     tool.stop()
     Test.check("turned off, nothing is left on screen", tool.engine.windows.isEmpty)

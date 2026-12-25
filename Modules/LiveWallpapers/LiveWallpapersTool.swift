@@ -109,7 +109,7 @@ final class LockScreen: ObservableObject {
     @Published private(set) var progress: Double?
     @Published private(set) var problem: String?
     @Published private(set) var isChoosing = false
-    /// The video that's in macOS's catalog now.
+    /// The video that's in macOS's catalog now, and its frame rate: "id@30".
     private var installed: String? {
         didSet { store?.set(installed, forKey: "lockScreenInstalled") }
     }
@@ -125,15 +125,18 @@ final class LockScreen: ObservableObject {
     func start() {
         isOn = true
         if !video.isInstalled { installed = nil }
-        if let item = library.item(installed) { video.refresh(name: item.name) }
+        if let item = library.item(installedID) { video.refresh(name: item.name) }
         sync()
     }
+
+    private var installedID: String? { installed.map { String($0.prefix { $0 != "@" }) } }
+    private static func version(of item: WallpaperItem) -> String { "\(item.id)@\(item.rateOnLockScreen)" }
 
     /// Puts a wallpaper on the desktop, the lock screen or both. Pictures only go on the desktop.
     func set(_ item: WallpaperItem, as place: Place) {
         if place != .lockScreen { library.choices.setDesktop(item.id) }
         guard place != .desktop, item.isVideo, LockScreenVideo.isSupported else { return }
-        if library.choices.lockScreen == item.id, installed == item.id, !isChoosing, progress == nil {
+        if library.choices.lockScreen == item.id, installed == Self.version(of: item), !isChoosing, progress == nil {
             // It's ready, but another wallpaper was chosen in System Settings since.
             isChoosing = true
             Task {
@@ -146,9 +149,10 @@ final class LockScreen: ObservableObject {
     }
 
     func sync() {
-        guard isOn, progress == nil, library.choices.lockScreen != installed else { return }
+        let wanted = library.item(library.choices.lockScreen)
+        guard isOn, progress == nil, wanted.map(Self.version) != installed else { return }
         problem = nil
-        guard let item = library.item(library.choices.lockScreen) else {
+        guard let item = wanted else {
             video.remove()
             installed = nil
             return
@@ -156,15 +160,20 @@ final class LockScreen: ObservableObject {
         progress = 0
         Task {
             do {
-                try await video.install(library.original(of: item), name: item.name) { [weak self] done in
+                try await video.install(library.original(of: item), name: item.name, rate: item.rateOnLockScreen, chooses: installedID != item.id) { [weak self] done in
                     Task { @MainActor in if self?.progress != nil { self?.progress = done } }
                 }
-                installed = item.id
+                installed = Self.version(of: item)
                 progress = nil
             } catch {
                 progress = nil
                 problem = error.localizedDescription
-                if library.choices.lockScreen == item.id { library.choices.lockScreen = installed }
+                guard library.choices.lockScreen == item.id else { return sync() }
+                if installedID == item.id, let rate = installed?.split(separator: "@").last.flatMap({ Int($0) }) {
+                    library.setRate(rate, of: item.id, on: .lockScreen)   // the one from before still works
+                } else {
+                    library.choices.lockScreen = installedID
+                }
                 return
             }
             sync()   // another one may have been chosen meanwhile
@@ -200,12 +209,22 @@ struct WallpaperSettingsView: View {
             if NSScreen.screens.count > 1 || Spaces.all().count > 1 { perDesktop }
 
             Section {
-                Toggle("Pause on battery", isOn: $library.pauseOnBattery)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("On battery, pause")
+                        Spacer()
+                        Text(batteryLabel).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Slider(value: Binding(get: { Double(library.pauseBelow) }, set: { library.pauseBelow = Int($0) }), in: 0...100, step: 5) {
+                        Text("On battery, pause")
+                    }
+                    .labelsHidden()
+                }
                 if let paused = engine.paused { Label(paused.label, systemImage: "pause.circle").foregroundStyle(.secondary) }
             } header: {
                 Text("Power")
             } footer: {
-                SectionNote("Videos on the desktop always pause when windows cover them, when the screen is off, in Low Power Mode and when your Mac gets hot.")
+                SectionNote("Videos on the desktop always pause when windows cover them, when the screen is off, in Low Power Mode and when your Mac gets hot. macOS plays the lock screen's video itself, so these don't apply there: it only plays while the lock screen is showing.")
             }
         }
         .formStyle(.grouped)
@@ -217,6 +236,14 @@ struct WallpaperSettingsView: View {
                 await library.add(files)
             }
             return true
+        }
+    }
+
+    private var batteryLabel: String {
+        switch library.pauseBelow {
+        case 0: return "Never"
+        case 100: return "Always"
+        default: return "Below \(library.pauseBelow)%"
         }
     }
 
@@ -269,9 +296,27 @@ struct WallpaperSettingsView: View {
                         .disabled(place != .desktop && isBusy)
                 }
             }
+            if item.isVideo { rates(item) }
             if !item.isVideo, LockScreenVideo.isSupported {
                 Text("Only videos can go on the lock screen from here.").font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder private func rates(_ item: WallpaperItem) -> some View {
+        if item.highestRate > WallpaperItem.lowestRate {
+            RateSlider(title: "Desktop", rate: item.rateOnDesktop, highest: item.highestRate) { library.setRate($0, of: item.id, on: .desktop) }
+                .id("\(item.id) desktop \(item.rateOnDesktop) \(item.highestRate)")
+            if let preparing = library.preparing, preparing.id == item.id {
+                ProgressView(value: preparing.progress) { Text("Preparing the new frame rate…").font(.caption) }
+            }
+            if LockScreenVideo.isSupported {
+                RateSlider(title: "Lock screen", rate: item.rateOnLockScreen, highest: item.highestRate) { library.setRate($0, of: item.id, on: .lockScreen) }
+                    .disabled(isBusy)
+                    .id("\(item.id) lock \(item.rateOnLockScreen) \(item.highestRate)")
+            }
+            Text("Fewer frames a second take less energy. The highest is the video's own \(item.highestRate).")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -365,6 +410,32 @@ struct WallpaperSettingsView: View {
                 Spacer()
                 Button("Open…") { LockScreenVideo.openSystemSettings() }
             }
+        }
+    }
+}
+
+/// Tells the frame rate when you let go: each one needs its own copy of the video.
+private struct RateSlider: View {
+    let title: String
+    let highest: Int
+    let set: (Int) -> Void
+    @State private var rate: Double
+
+    init(title: String, rate: Int, highest: Int, set: @escaping (Int) -> Void) {
+        self.title = title
+        self.highest = highest
+        self.set = set
+        _rate = State(initialValue: Double(rate))
+    }
+
+    var body: some View {
+        HStack {
+            Text(title).frame(width: 80, alignment: .leading)
+            Slider(value: $rate, in: Double(WallpaperItem.lowestRate)...Double(highest)) { Text("\(title) frame rate") } onEditingChanged: { editing in
+                if !editing { set(Int(rate.rounded())) }
+            }
+            .labelsHidden()
+            Text("\(Int(rate.rounded())) fps").monospacedDigit().foregroundStyle(.secondary).frame(width: 60, alignment: .trailing)
         }
     }
 }

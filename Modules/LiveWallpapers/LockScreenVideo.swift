@@ -60,13 +60,13 @@ final class LockScreenVideo {
 
     private func isVideo(in store: Data?) -> Bool { store?.range(of: Data(Self.assetID.utf8)) != nil }
 
-    func install(_ original: URL, name: String, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+    func install(_ original: URL, name: String, rate: Int, chooses: Bool = true, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         _ = try readAppleCatalog()   // before a long conversion
         let fm = FileManager.default
         for file in [video, thumbnail] { try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true) }
         let new = fm.temporaryDirectory.appendingPathComponent("macmods-lock-\(UUID().uuidString).mov")
         defer { try? fm.removeItem(at: new) }
-        try await VideoEncoder.encode(original, to: new, for: .lockScreen, progress: progress)
+        try await VideoEncoder.encode(original, to: new, for: .lockScreen(longEdge: max(1920, VideoEncoder.screenEdge), rate: rate), progress: progress)
         try Task.checkCancellation()
         try await WallpaperLibrary.makeThumbnail(of: new, isVideo: true, at: thumbnail)
         try? fm.removeItem(at: video)
@@ -74,8 +74,9 @@ final class LockScreenVideo {
         try? fm.removeItem(at: rowThumbnail)
         markAsDownloaded()
         try use(makeCatalog(name: name))
-        // Another video under the same id is chosen already.
-        if isChosen { restartAgent() } else { await choose() }
+        // Another video under the same id is chosen already. And for another frame rate of the same
+        // video, a wallpaper chosen in System Settings since stays.
+        if isChosen || !chooses { restartAgent() } else { await choose() }
     }
 
     /// Chooses the video as the wallpaper, as a click in System Settings does. When macOS doesn't take
