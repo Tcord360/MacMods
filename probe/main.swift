@@ -57,6 +57,10 @@ final class D: NSObject, NSApplicationDelegate {
             popup.addItem(it)
         }
         let live = mode.contains("live") ? 2.0 : 0
+        if mode.contains("late") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            swizzle(["controlAccentColor", "selectedContentBackgroundColor", "selectedMenuItemColor", "alternateSelectedControlColor", "keyboardFocusIndicatorColor"])
+            NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
+        } }
         if live > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             UserDefaults.standard.set(6, forKey: "AppleAccentColor")
             UserDefaults.standard.set("1.000000 0.749020 0.823529 Pink", forKey: "AppleHighlightColor")
@@ -75,9 +79,38 @@ final class D: NSObject, NSApplicationDelegate {
             }
             let t2 = Timer(timeInterval: 2.2, repeats: false) { _ in
                 self.shot("menu")
+                func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+                for w in NSApp.windows where w !== self.win {
+                    for v in all(w.contentView?.superview ?? w.contentView!) {
+                        let n = String(describing: type(of: v))
+                        guard n.contains("Background") || v is NSVisualEffectView || n.contains("Glass") else { continue }
+                        var c: AnyClass? = type(of: v); var chain = ""
+                        while let k = c, k != NSView.self { chain += NSStringFromClass(k) + " < "
+                            if n.contains("Background") {
+                                var cnt: UInt32 = 0
+                                if let m = class_copyMethodList(k, &cnt) { print("METHODS", k, (0..<Int(cnt)).map { NSStringFromSelector(method_getName(m[$0])) }) }
+                                if let m = class_copyIvarList(k, &cnt) { print("IVARS", k, (0..<Int(cnt)).map { String(cString: ivar_getName(m[$0])!) }) }
+                            }
+                            c = class_getSuperclass(k) }
+                        print("VIEW", chain, v.frame, "layer", v.layer.map { String(describing: $0) } ?? "-", "sub", v.layer?.sublayers?.count ?? 0, "bg", v.layer?.backgroundColor as Any, "contents", v.layer?.contents as Any)
+                        if let e = v as? NSVisualEffectView { print("  material", e.material.rawValue, "emph", e.isEmphasized) }
+                    }
+                }
+                if mode.contains("fill") {
+                    for w in NSApp.windows where w !== self.win {
+                        for v in all(w.contentView?.superview ?? w.contentView!) {
+                            let sel = String(describing: type(of: v)) == "NSRootMenuWindowBackgroundView" || (v as? NSVisualEffectView)?.material == .selection
+                            guard sel else { continue }
+                            let o = NSView(frame: v.bounds); o.wantsLayer = true; o.layer?.backgroundColor = custom.cgColor; o.layer?.cornerRadius = 6; o.autoresizingMask = [.width, .height]
+                            v.addSubview(o)
+                        }
+                    }
+                    CATransaction.flush(); RunLoop.main.run(mode: .eventTracking, before: Date().addingTimeInterval(0.2))
+                    self.shot("menufill")
+                }
                 for w in NSApp.windows where w !== self.win {
                     print("WINDOW", type(of: w), w.frame)
-                    if let c = w.contentView?.superview ?? w.contentView, let s = c.perform(NSSelectorFromString("_subtreeDescription"))?.takeUnretainedValue() { print(s) }
+                    if mode == "plain", let c = w.contentView?.superview ?? w.contentView, let s = c.perform(NSSelectorFromString("_subtreeDescription"))?.takeUnretainedValue() { print(s) }
                 }
                 exit(0)
             }
