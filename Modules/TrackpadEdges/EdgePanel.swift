@@ -44,12 +44,13 @@ final class EdgePanel: NSPanel {
 }
 
 extension View {
-    /// Clear Liquid Glass, dimmed a little so that white stays readable on a white page.
+    /// Clear Liquid Glass, dimmed so that white stays readable with something light behind it.
     @ViewBuilder func edgeGlass(_ radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if #available(macOS 26.0, *) {
             foregroundStyle(.white)
-                .background(shape.fill(.black.opacity(0.3)))
+                .shadow(color: .black.opacity(0.4), radius: 2)
+                .background(shape.fill(.black.opacity(0.45)))
                 .glassEffect(.clear, in: shape)
                 .environment(\.colorScheme, .dark)
                 .environment(\.controlActiveState, .key)

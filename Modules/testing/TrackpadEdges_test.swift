@@ -9,6 +9,8 @@ NSApplication.shared.setActivationPolicy(.accessory)
 final class Seen {
     static var clicks = 0
     static var keys: [(code: Int64, flags: CGEventFlags)] = []
+    /// Keeps them from the app in front, which could be a Finder window.
+    static var swallowsKeys = false
 }
 
 /// Stands in for the Secure Enclave, which GitHub's Macs don't have.
@@ -393,8 +395,9 @@ MainActor.assumeIsolated {
     // MARK: Real clicks and keys
 
     let mask: CGEventMask = [CGEventType.leftMouseDown, .leftMouseUp, .keyDown].reduce(0) { $0 | (1 << CGEventMask($1.rawValue)) }
-    let watcher = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, event, _ in
+    let watcher = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, _ in
         if type == .keyDown { Seen.keys.append((event.getIntegerValueField(.keyboardEventKeycode), event.flags)) } else { Seen.clicks += 1 }
+        if type == .keyDown, Seen.swallowsKeys { return nil }
         return Unmanaged.passUnretained(event)
     }, userInfo: nil)!
     CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, watcher, 0), .commonModes)
@@ -528,6 +531,7 @@ MainActor.assumeIsolated {
         Test.wait(1)
     }
     Seen.keys = []
+    Seen.swallowsKeys = true
     slide(CGPoint(x: 50, y: 77), CGPoint(x: 58, y: 77))
     Test.screenshot("trackpad-clipboard")
     finger(nil)
@@ -538,6 +542,7 @@ MainActor.assumeIsolated {
     finger(nil)
     Test.wait(0.3)
     Test.check("and leaving the area pastes nothing", Seen.keys.count == 1)
+    Seen.swallowsKeys = false
 
     // MARK: Logins
 
