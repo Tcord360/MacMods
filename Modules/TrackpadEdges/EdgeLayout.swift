@@ -152,6 +152,8 @@ struct EdgeSettings: Codable, Equatable {
     var shapes = ShapeSettings()
     /// Volume and brightness show macOS's own popup.
     var usesNativePopups = false
+    /// No popup for the play bar and for skipping while the app that plays is in front.
+    var hidesForPlayer = false
     var logins = LoginOptions()
     /// Any slide stops when the finger leaves its strip.
     var stopsOutside = false
@@ -170,6 +172,7 @@ struct EdgeSettings: Codable, Equatable {
         haptics = try saved.decode(HapticSettings.self, forKey: .haptics)
         shapes = try saved.decodeIfPresent(ShapeSettings.self, forKey: .shapes) ?? ShapeSettings()
         usesNativePopups = try saved.decodeIfPresent(Bool.self, forKey: .usesNativePopups) ?? false
+        hidesForPlayer = try saved.decodeIfPresent(Bool.self, forKey: .hidesForPlayer) ?? false
         logins = try saved.decodeIfPresent(LoginOptions.self, forKey: .logins) ?? LoginOptions()
         stopsOutside = try saved.decodeIfPresent(Bool.self, forKey: .stopsOutside) ?? false
         snapsToGrid = try saved.decodeIfPresent(Bool.self, forKey: .snapsToGrid) ?? true

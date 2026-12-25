@@ -694,6 +694,23 @@ MainActor.assumeIsolated {
     NowPlaying.shared.read { played = .some($0) }
     Test.check("asking what's playing gets an answer", Test.wait(upTo: 15) { played != nil }, "\(String(describing: played))")
 
+    var seeks: [Double] = []
+    let seeker = LiveSeek { seeks.append($0) }
+    for second in 1...30 {
+        seeker.move(to: Double(second))
+        Test.wait(0.02)
+    }
+    let during = seeks.count
+    seeker.finish(at: 30.5)
+    Test.wait(0.3)
+    Test.check("a song moves along while you slide, but not at every bit", during > 2 && during < 12 && seeks.first == 1, "\(seeks)")
+    Test.check("and ends up where you let go", seeks.last == 30.5 && seeks == seeks.sorted())
+
+    hud.show(TapKind.skipAhead.symbol, "1:23 / 4:56", isSmall: true)
+    Test.wait(0.4)
+    Test.screenshot("trackpad-popup-small")
+    hud.hide()
+
     // MARK: Settings
 
     edges.settings = EdgeSettings()

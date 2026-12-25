@@ -15,6 +15,10 @@ final class ActionRunner {
     private var showsOnScreen = true
     private var loginOptions = LoginOptions()
     private var usesNativePopups = false
+    private var hidesForPlayer = false
+    private let seeker = LiveSeek()
+    /// Where the song was when the slide began.
+    private var playBarStart = 0.0
     /// How many quarter steps the media keys have gone, up minus down.
     private var quarters = 0
     private var feel = HapticSettings()
@@ -104,6 +108,7 @@ final class ActionRunner {
                         return
                     }
                     self.slide = .playBar(state)
+                    self.playBarStart = state.elapsed
                     self.movePlayBar(self.rest)
                 }
             }
@@ -228,8 +233,8 @@ final class ActionRunner {
                 }
             }
         }
-        // The song jumps once, when the finger lets go.
-        if finished, case .playBar(let state?) = slide, movedPlayBar { NowPlaying.shared.seek(to: state.elapsed) }
+        // A slide that's cut short puts the song back.
+        if case .playBar(let state?) = slide, movedPlayBar { seeker.finish(at: finished ? state.elapsed : playBarStart) }
     }
 
     private func fill(_ login: Login) {
@@ -267,8 +272,15 @@ final class ActionRunner {
             rest = 0
             movedPlayBar = true
             clickSteps(from: before / state.duration, to: state.elapsed / state.duration)
+            if state.elapsed != before { seeker.move(to: state.elapsed) }
         }
+        guard !isHidden(for: state) else { return }
         show(action.kind.symbol, "\(Self.time(state.elapsed)) / \(Self.time(state.duration))", state.elapsed / state.duration, steps: action.steps)
+    }
+
+    /// Whether you can see it in the app that plays it.
+    private func isHidden(for state: NowPlaying.State) -> Bool {
+        hidesForPlayer && state.app != nil && state.app == NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     }
 
     private static func time(_ seconds: Double) -> String {
@@ -409,7 +421,7 @@ final class ActionRunner {
         case .screenshot: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
         case .sleepDisplay: Command.run("/usr/bin/pmset", ["displaysleepnow"]) { _, _ in }
         }
-        if [.nextTrack, .previousTrack].contains(action.kind) { show(action.kind.symbol, action.title) }
+        if [.nextTrack, .previousTrack].contains(action.kind) { show(action.kind.symbol, action.title, isSmall: true) }
     }
 
     static func website(_ text: String) -> URL? {
@@ -427,7 +439,9 @@ final class ActionRunner {
                 }
                 let new = min(state.duration, max(0, state.elapsed + seconds))
                 NowPlaying.shared.seek(to: new)
-                self?.show(action.kind.symbol, "\(Self.time(new)) / \(Self.time(state.duration))", new / state.duration)
+                if self?.isHidden(for: state) == false {
+                    self?.show(action.kind.symbol, "\(Self.time(new)) / \(Self.time(state.duration))", isSmall: true)
+                }
             }
         }
     }
@@ -454,6 +468,7 @@ final class ActionRunner {
     private func use(_ settings: EdgeSettings) {
         showsOnScreen = settings.showsOnScreen
         usesNativePopups = settings.usesNativePopups
+        hidesForPlayer = settings.hidesForPlayer
         loginOptions = settings.logins
         feel = settings.haptics
     }
@@ -470,8 +485,8 @@ final class ActionRunner {
         click(sliding: true)
     }
 
-    private func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16) {
-        if showsOnScreen { hud.show(symbol, title, value, steps: steps) }
+    private func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16, isSmall: Bool = false) {
+        if showsOnScreen { hud.show(symbol, title, value, steps: steps, isSmall: isSmall) }
     }
 
     private func missing(_ action: TapAction) {
