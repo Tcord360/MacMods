@@ -129,28 +129,9 @@ struct HapticSettings: Codable, Equatable {
     var strength = Strength.medium
     var onTaps = true
     var onSlides = true
-    /// How many steps a level or the play bar has. The trackpad clicks at each one.
-    var steps = 16
-    static let allSteps = 4...40
-    /// Volume and brightness only stop at a step.
-    var snapsToSteps = true
     /// Millimeters between the clicks while scrolling.
     var spacing = 5.0
 
-    func snapped(_ level: Double) -> Double { snapsToSteps ? (level * Double(steps)).rounded() / Double(steps) : level }
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let saved = try decoder.container(keyedBy: CodingKeys.self)
-        isOn = try saved.decode(Bool.self, forKey: .isOn)
-        strength = try saved.decode(Strength.self, forKey: .strength)
-        onTaps = try saved.decode(Bool.self, forKey: .onTaps)
-        onSlides = try saved.decode(Bool.self, forKey: .onSlides)
-        steps = try saved.decodeIfPresent(Int.self, forKey: .steps) ?? 16
-        snapsToSteps = try saved.decodeIfPresent(Bool.self, forKey: .snapsToSteps) ?? true
-        spacing = try saved.decode(Double.self, forKey: .spacing)
-    }
 }
 
 struct EdgeSettings: Codable, Equatable {
@@ -193,6 +174,20 @@ struct EdgeSettings: Codable, Equatable {
         stopsOutside = try saved.decodeIfPresent(Bool.self, forKey: .stopsOutside) ?? false
         snapsToGrid = try saved.decodeIfPresent(Bool.self, forKey: .snapsToGrid) ?? true
         showsFinger = try saved.decodeIfPresent(Bool.self, forKey: .showsFinger) ?? false
+
+        // The steps used to be the same for every slider.
+        let old = try saved.decode(SharedSteps.self, forKey: .haptics)
+        for edge in Edge.allCases {
+            for index in self[edge].areas.indices {
+                if let steps = old.steps { self[edge].areas[index].slide.steps = steps }
+                if let snaps = old.snapsToSteps { self[edge].areas[index].slide.snapsToSteps = snaps }
+            }
+        }
+    }
+
+    private struct SharedSteps: Decodable {
+        var steps: Int?
+        var snapsToSteps: Bool?
     }
 
     init() {

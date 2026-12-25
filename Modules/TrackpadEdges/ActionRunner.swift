@@ -129,7 +129,7 @@ final class ActionRunner {
             return
         }
         slide = .level(level, value: value)
-        show(action.kind.symbol, action.kind.label, value)
+        show(action.kind.symbol, action.kind.label, value, steps: action.steps)
     }
 
     func slide(_ millimeters: Double) {
@@ -139,16 +139,16 @@ final class ActionRunner {
         case .level(let level, let value):
             let new = min(1, max(0, value + distance / Self.fullSlide))
             slide = .level(level, value: new)
-            let before = feel.snapped(value), now = feel.snapped(new)
+            let before = action.snapped(value), now = action.snapped(new)
             guard now != before else { return }
             level.set(now)
-            show(action.kind.symbol, action.kind.label, now)
+            show(action.kind.symbol, action.kind.label, now, steps: action.steps)
             clickSteps(from: before, to: now)
         case .keys(let up, let down, nil):
             step(distance, 5) { ($0 ? up : down).press() }
         case .keys(let up, let down, let level?):
             // macOS goes in 16 steps, or in quarters of them.
-            let size = feel.snapsToSteps ? 4 : 1
+            let size = action.snapsToSteps ? 4 : 1
             step(distance, Self.fullSlide / 64 * Double(size), clicks: false) { isUp in
                 (isUp ? up : down).press(quarter: size == 1)
                 quarters += isUp ? size : -size
@@ -236,7 +236,7 @@ final class ActionRunner {
     /// Clicks when a step of the bar in the popup fills up or empties, and firmer at the ends.
     private func clickSteps(from old: Double, to new: Double) {
         if new != old, new == 0 || new == 1 { return click(feel.strength.stronger, sliding: true) }
-        let steps = Double(feel.steps)
+        let steps = Double(action.steps)
         // A snapped value can be a hair below its step.
         if Int(old * steps + 1e-6) != Int(new * steps + 1e-6) { click(sliding: true) }
     }
@@ -262,7 +262,7 @@ final class ActionRunner {
             movedPlayBar = true
             clickSteps(from: before / state.duration, to: state.elapsed / state.duration)
         }
-        show(action.kind.symbol, "\(Self.time(state.elapsed)) / \(Self.time(state.duration))", state.elapsed / state.duration)
+        show(action.kind.symbol, "\(Self.time(state.elapsed)) / \(Self.time(state.duration))", state.elapsed / state.duration, steps: action.steps)
     }
 
     private static func time(_ seconds: Double) -> String {
@@ -464,8 +464,8 @@ final class ActionRunner {
         click(sliding: true)
     }
 
-    private func show(_ symbol: String, _ title: String, _ value: Double? = nil) {
-        if showsOnScreen { hud.show(symbol, title, value, steps: feel.steps) }
+    private func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16) {
+        if showsOnScreen { hud.show(symbol, title, value, steps: steps) }
     }
 
     private func missing(_ action: TapAction) {

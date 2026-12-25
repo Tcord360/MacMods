@@ -102,6 +102,20 @@ private struct SlideSettings: View {
                     .frame(width: 220)
             }
         }
+        if slide.kind.isLevel || slide.kind == .playBar {
+            if slide.kind.isLevel { Toggle("Snap to the steps", isOn: $slide.snapsToSteps) }
+            LabeledContent("Number of steps") {
+                HStack {
+                    Slider(value: Binding { Double(slide.steps) } set: { slide.steps = Int($0.rounded()) },
+                           in: Double(SlideAction.allSteps.lowerBound)...Double(SlideAction.allSteps.upperBound))
+                        .frame(width: 180)
+                        .labelsHidden()
+                    Text("\(slide.steps)").monospacedDigit().frame(width: 30, alignment: .trailing)
+                }
+            }
+            StepBar(value: 0.5, steps: slide.steps).padding(.vertical, 4)
+            if slide.kind == .volume || slide.kind == .brightness { SectionNote("macOS's own popup always has 16 steps.") }
+        }
         if slide.kind == .keys {
             KeyRow(title: "Keys for up", key: $slide.upKey)
             KeyRow(title: "Keys for down", key: $slide.downKey)
