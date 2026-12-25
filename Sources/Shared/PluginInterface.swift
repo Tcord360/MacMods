@@ -84,7 +84,7 @@ enum ModMenu {
     }
 }
 
-/// The color of what's selected, chosen in Settings › General for all of MacMod's.
+/// The color of what's selected, chosen in Mac Colors for all of MacMod's.
 ///
 /// MacMod's sets its own accent color to the closest one macOS has, so `Color.accentColor`, buttons,
 /// switches and menus follow by themselves. A tool that draws a selection itself can use the exact
