@@ -100,6 +100,8 @@ struct TrackpadSettingsView: View {
             Section {
                 Toggle("Stop when your finger leaves the edge area", isOn: $edges.settings.stopsOutside)
                 Toggle("Show a popup at the bottom of the screen", isOn: $edges.settings.showsOnScreen)
+                Toggle("Hide the play bar and skip popups in the app that's playing", isOn: $edges.settings.hidesForPlayer)
+                    .disabled(!edges.settings.showsOnScreen)
                 Toggle("Use macOS's own popup for volume and brightness", isOn: $edges.settings.usesNativePopups)
                 Button("Go Back to the Standard Layout") {
                     edges.settings = EdgeSettings()

@@ -10,6 +10,8 @@ final class NowPlaying {
         var title: String?
         var elapsed: Double
         var duration: Double
+        /// The bundle identifier of the app that plays it.
+        var app: String?
     }
 
     static let shared = NowPlaying()
@@ -18,6 +20,16 @@ final class NowPlaying {
     ObjC.import('Foundation');
     $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
     ObjC.bindFunction('MRMediaRemoteSetElapsedTime', ['void', ['double']]);
+
+    // For a website, the browser: the player itself is a process inside it.
+    function app() {
+        try {
+            const client = $.NSClassFromString('MRNowPlayingRequest').localNowPlayingPlayerPath.client;
+            const parent = client.parentApplicationBundleIdentifier;
+            const id = parent && !parent.isNil() ? parent : client.bundleIdentifier;
+            return id && !id.isNil() ? id.js : null;
+        } catch (error) { return null; }
+    }
 
     function state() {
         const item = $.NSClassFromString('MRNowPlayingRequest').localNowPlayingItem;
@@ -29,7 +41,7 @@ final class NowPlaying {
         // The time was right when the player last reported it.
         let now = elapsed ? elapsed.js : 0;
         if (rate && since) now += -since.timeIntervalSinceNow * rate.js;
-        return { title: title ? title.js : null, elapsed: Math.min(Math.max(now, 0), duration.js), duration: duration.js };
+        return { title: title ? title.js : null, elapsed: Math.min(Math.max(now, 0), duration.js), duration: duration.js, app: app() };
     }
 
     const input = $.NSFileHandle.fileHandleWithStandardInput, output = $.NSFileHandle.fileHandleWithStandardOutput;
@@ -117,5 +129,46 @@ final class NowPlaying {
         process = nil
         input = nil
         output = nil
+    }
+}
+
+/// Moves what's playing along with your finger, a few times a second: every jump makes a player load
+/// that part first.
+@MainActor
+final class LiveSeek {
+    private static let pause = 0.12
+
+    private let send: (Double) -> Void
+    private var sent: Double?
+    private var next: Double?
+    private var isWaiting = false
+
+    init(_ send: @escaping (Double) -> Void = { NowPlaying.shared.seek(to: $0) }) { self.send = send }
+
+    func move(to seconds: Double) {
+        next = seconds
+        guard !isWaiting else { return }
+        sendNext()
+    }
+
+    /// Ends up at exactly this place.
+    func finish(at seconds: Double) {
+        next = nil
+        if sent != seconds { send(seconds) }
+        sent = nil
+    }
+
+    private func sendNext() {
+        guard let next else { return }
+        self.next = nil
+        sent = next
+        send(next)
+        isWaiting = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pause) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.isWaiting = false
+                self?.sendNext()
+            }
+        }
     }
 }

@@ -16,7 +16,7 @@ struct LoginSettings: View {
             if store.logins.isEmpty {
                 Text("Add a login to see the popup").foregroundStyle(.secondary).frame(height: 60)
             } else {
-                ListPopup(items: store.logins.map(\.item), goesUp: false, chosen: 0)
+                ListPopup(items: store.logins.map(\.item), chosen: 0)
             }
         }
         .popupPreview()

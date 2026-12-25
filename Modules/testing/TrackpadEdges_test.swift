@@ -497,6 +497,27 @@ MainActor.assumeIsolated {
     Test.check("and can be put back", board.string(forType: .string) == "two" && history.clips.map(\.title) == ["two", "one", "three"])
     for number in 1...20 { copy("\(number)") }
     Test.check("only the last few are kept", history.clips.count == ClipHistory.max && history.clips[0].title == "20")
+    let row = ClipPanel()
+    let screen = NSScreen.main!.visibleFrame
+    /// The size of the popup without its window.
+    @MainActor func popupSize(_ clips: [Clip]) -> CGSize {
+        NSHostingView(rootView: ClipPopup(clips: clips, reversed: false, width: ClipPopup.width(clips.count, in: screen.width), chosen: 0)).fittingSize
+    }
+    let long = "A long text that you copied, that needs all four of the lines there are"
+    for word in [long, "https://github.com/Tcord360/MacMods"] { copy(word) }
+    // First with only one, because the same window has to grow for the rest.
+    for count in [1, 4, ClipHistory.max] {
+        let clips = Array(history.clips.prefix(count)), size = popupSize(clips)
+        row.show(clips, reversed: false)
+        Test.wait(0.4)
+        let frame = row.frame ?? .zero
+        Test.check("\(count) copied things fit on the screen", screen.contains(frame) && abs(frame.width - size.width) < 1 && abs(frame.height - size.height) < 1,
+                   "\(frame), needs \(size), on \(screen)")
+    }
+    Test.screenshot("trackpad-clipboard-full")
+    Test.check("they're next to each other", popupSize(history.clips).height < 130 && popupSize(history.clips).width > 3 * popupSize(history.clips).height)
+    Test.check("and get narrower on a small screen", ClipPopup.width(8, in: 700) < 80 && ClipPopup.width(2, in: 700) == ClipPopup.widest)
+    row.hide()
     board.releaseGlobally()
 
     let general = NSPasteboard.general
@@ -673,6 +694,24 @@ MainActor.assumeIsolated {
     NowPlaying.shared.read { played = .some($0) }
     Test.check("asking what's playing gets an answer", Test.wait(upTo: 15) { played != nil }, "\(String(describing: played))")
 
+    var seeks: [Double] = []
+    let seeker = LiveSeek { seeks.append($0) }
+    let slideStart = Date()
+    for second in 1...30 {
+        seeker.move(to: Double(second))
+        Test.wait(0.02)
+    }
+    let during = seeks.count, most = Date().timeIntervalSince(slideStart) / 0.12 + 2
+    seeker.finish(at: 30.5)
+    Test.wait(0.3)
+    Test.check("a song moves along while you slide, but not at every bit", during > 2 && Double(during) <= most && seeks.first == 1, "\(seeks), at most \(most)")
+    Test.check("and ends up where you let go", seeks.last == 30.5 && seeks == seeks.sorted())
+
+    hud.show(TapKind.skipAhead.symbol, "1:23 / 4:56", isSmall: true)
+    Test.wait(0.4)
+    Test.screenshot("trackpad-popup-small")
+    hud.hide()
+
     // MARK: Settings
 
     edges.settings = EdgeSettings()
@@ -702,7 +741,8 @@ MainActor.assumeIsolated {
         }
     }
     for place in full.places { full[place] = EdgeArea(taps: [TapAction(kind: .playPause)]) }
-    let spots = full.places.map { full.iconSpot($0, pad, scale: PadEditor.width / pad.width).insetBy(dx: 2, dy: 2) }
+    let scale: Double = PadEditor.width / pad.width
+    let spots = full.places.map { AreaIcons.box(full[$0], in: full.iconSpot($0, pad, scale: scale)) }
     var clashes: [String] = []
     for a in spots.indices {
         for b in spots.indices where b > a && spots[a].intersects(spots[b]) {
@@ -710,6 +750,31 @@ MainActor.assumeIsolated {
         }
     }
     Test.check("icons next to thin areas don't overlap", spots.count == 28 && clashes.isEmpty, "\(spots.count) areas, \(clashes)")
+    // Also next to a corner, and at any length.
+    var uneven = full
+    var off: [String] = []
+    for cut in stride(from: 0.1, through: 0.9, by: 0.1) {
+        for edge in Edge.allCases {
+            uneven[edge].areas = [full[.edge(.top, 0)], full[.edge(.top, 0)]]
+            uneven[edge].cuts = [cut]
+        }
+        for place in uneven.places where !place.isCorner {
+            let icons = AreaIcons.box(uneven[place], in: uneven.iconSpot(place, pad, scale: scale)), area = uneven.rect(place, pad)
+            guard case .edge(let edge, _) = place else { continue }
+            let apart: Double = edge.isHorizontal ? icons.midX - area.midX * scale : icons.midY - area.midY * scale
+            if abs(apart) > 0.01 { off.append("\(uneven.label(place)) at \(cut): \(apart)") }
+        }
+    }
+    Test.check("icons stay in the middle of their area", off.isEmpty, "\(off)")
+    var touching: [String] = []
+    for (across, down) in [(0.12, 0.2), (0.88, 0.8), (0.1, 0.1), (0.15, 0.3), (0.5, 0.5)] {
+        for edge in Edge.allCases { uneven[edge].cuts = [edge.isHorizontal ? across : down] }
+        let boxes = uneven.places.map { AreaIcons.box(uneven[$0], in: uneven.iconSpot($0, pad, scale: scale)) }
+        for a in boxes.indices {
+            for b in boxes.indices where b > a && boxes[a].intersects(boxes[b]) { touching.append("\(across), \(down): \(a) + \(b)") }
+        }
+    }
+    Test.check("and don't touch in short areas next to a corner", touching.isEmpty, "\(touching)")
     let around = full.places.compactMap { full.colors[$0] }
     var same: [Int] = []
     for index in around.indices where EdgeSettings.isAlike(around[index], around[(index + 1) % around.count]) { same.append(index) }

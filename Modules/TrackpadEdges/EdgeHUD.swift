@@ -12,18 +12,21 @@ final class EdgeHUD {
         @Published var steps = 16
         /// A row of places, like desktops, and which one you're at.
         @Published var dots: (count: Int, chosen: Int)?
+        /// Only the icon and the title.
+        @Published var isSmall = false
     }
 
     private let model = Model()
     private var panel: EdgePanel?
     private var hiding: DispatchWorkItem?
 
-    func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16, dots: (count: Int, chosen: Int)? = nil) {
+    func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16, dots: (count: Int, chosen: Int)? = nil, isSmall: Bool = false) {
         model.symbol = symbol
         model.title = title
         model.value = value
         model.steps = steps
         model.dots = dots
+        model.isSmall = isSmall
         let panel = panel ?? EdgePanel(HUDView(model: model))
         self.panel = panel
         panel.alphaValue = 1
@@ -49,6 +52,21 @@ private struct HUDView: View {
     @ObservedObject var model: EdgeHUD.Model
 
     var body: some View {
+        if model.isSmall {
+            HStack(spacing: 7) {
+                Image(systemName: model.symbol).font(.system(size: 13, weight: .medium))
+                Text(model.title).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(1)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .edgeGlass(17)
+            .fixedSize()
+        } else {
+            full
+        }
+    }
+
+    private var full: some View {
         HStack(spacing: 14) {
             Image(systemName: model.symbol).font(.system(size: 20, weight: .medium)).frame(width: 28)
             VStack(alignment: .leading, spacing: 8) {
