@@ -109,6 +109,7 @@ struct PadEditor: View {
             ForEach(Edge.allCases) { edge in
                 ForEach(Array(edges.settings[edge].areas.enumerated()), id: \.element.id) { index, _ in zone(.edge(edge, index)) }
             }
+            ForEach(edges.settings.places.filter { !fitsIcons($0) }, id: \.self) { floatingIcons($0) }
             if let gridEdge, edges.settings.snapsToGrid { grid(gridEdge) }
             ForEach(Edge.allCases) { side($0) }
             ForEach(Corner.allCases) { inner($0) }
@@ -155,13 +156,14 @@ struct PadEditor: View {
 
     private func zone(_ at: Place) -> some View {
         let area = edges.settings[at]
+        let color = colors[at] ?? .secondary
         let rect = scaled(edges.settings.rect(at, pad)).insetBy(dx: 1, dy: 1)
         let isSelected = selection == at
         let shape = outline(at)
         return place(
-            shape.fill(area.color.opacity(area.isOff ? 0.12 : isSelected ? 0.55 : 0.35))
-                .overlay { AreaIcons(area: area, size: rect.size) }
-                .overlay { shape.strokeBorder(isSelected ? Color.accentColor : area.color.opacity(0.5), lineWidth: isSelected ? 2.5 : 1) }
+            shape.fill(color.opacity(area.isOff ? 0.12 : isSelected ? 0.55 : 0.35))
+                .overlay { if fitsIcons(at) { AreaIcons(area: area, size: rect.size) } }
+                .overlay { shape.strokeBorder(isSelected ? Color.primary : color.opacity(0.6), lineWidth: isSelected ? 2 : 1) }
                 .contentShape(Rectangle())
                 .onTapGesture { selection = at }
                 .contextMenu { menu(at) }
@@ -172,6 +174,33 @@ struct PadEditor: View {
                 .help(edges.settings.label(at)),
             rect)
     }
+
+    /// In an area that's this thin, icons would be too small to read.
+    private func fitsIcons(_ at: Place) -> Bool {
+        switch at {
+        case .corner: return edges.settings.cornerSize >= EdgeSettings.iconDepth
+        case .edge(let edge, _): return edges.settings[edge].depth >= EdgeSettings.iconDepth
+        }
+    }
+
+    /// The icons of a thin area, next to it on the inside and in its color.
+    private func floatingIcons(_ at: Place) -> some View {
+        let rect = scaled(edges.settings.rect(at, pad))
+        // Past the handle on the inner side.
+        let gap = 7.0, size = 24.0
+        let spot: CGRect = switch at {
+        case .edge(.top, _): CGRect(x: rect.minX, y: rect.maxY + gap, width: rect.width, height: size)
+        case .edge(.bottom, _): CGRect(x: rect.minX, y: rect.minY - gap - size, width: rect.width, height: size)
+        case .edge(.left, _): CGRect(x: rect.maxX + gap, y: rect.minY, width: size, height: rect.height)
+        case .edge(.right, _): CGRect(x: rect.minX - gap - size, y: rect.minY, width: size, height: rect.height)
+        case .corner(let corner):
+            CGRect(x: corner.isLeft ? rect.maxX + gap : rect.minX - gap - 2 * size, y: corner.isTop ? rect.maxY + gap : rect.minY - gap - size,
+                   width: 2 * size, height: size)
+        }
+        return place(AreaIcons(area: edges.settings[at], size: spot.size, color: colors[at] ?? .secondary), spot).allowsHitTesting(false)
+    }
+
+    private var colors: [Place: Color] { edges.settings.colors }
 
     @ViewBuilder private func menu(_ at: Place) -> some View {
         if case .edge(let edge, let index) = at {
@@ -355,6 +384,7 @@ struct PadEditor: View {
 private struct AreaIcons: View {
     let area: EdgeArea
     let size: CGSize
+    var color = Color.primary
 
     var body: some View {
         let symbols = ([area.slide.kind == .none ? nil : area.slide.kind.symbol] + area.activeTaps.map(\.kind.symbol)).compactMap { $0 }
@@ -368,11 +398,11 @@ private struct AreaIcons: View {
             ForEach(Array(symbols.prefix(room).enumerated()), id: \.offset) { Image(systemName: $0.element) }
         }
         .font(.system(size: icon, weight: .medium))
-        .foregroundStyle(.primary)
+        .foregroundStyle(color)
     }
 }
 
-/// The fingers on the trackpad right now: a fingertip, so it doesn't look like the pointer.
+/// The fingers on the trackpad right now, as circles in the color of the area they're in.
 private struct TouchDots: View {
     @ObservedObject var touches: LiveTouches
     let settings: EdgeSettings
@@ -383,10 +413,10 @@ private struct TouchDots: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(touches.contacts, id: \.id) { contact in
-                let color = settings.place(at: contact.at, pad) == nil ? Color.pink : .green
-                Ellipse().fill(color.opacity(0.35))
-                    .overlay(Ellipse().strokeBorder(color, lineWidth: 2.5))
-                    .frame(width: 28, height: 34)
+                let color = settings.place(at: contact.at, pad).flatMap { settings.colors[$0] } ?? .primary
+                Circle().fill(color.opacity(0.35))
+                    .overlay(Circle().strokeBorder(color, lineWidth: 2.5))
+                    .frame(width: 28, height: 28)
                     .position(x: contact.at.x * scale, y: contact.at.y * scale)
             }
         }
@@ -398,16 +428,57 @@ extension Place {
 }
 
 extension EdgeArea {
-    /// Sliders, option sliders, buttons and areas that are more than one each have their own color.
+    /// The color of what it does.
     var color: Color {
         if isOff { return .secondary }
-        if slide.kind == .none { return .orange }
-        if slide.kind.opensPopup { return .teal }
-        return activeTaps.isEmpty ? .blue : .purple
+        switch slide.kind {
+        case .volume: return .blue
+        case .brightness: return .yellow
+        case .keyboardLight: return .orange
+        case .playBar: return .pink
+        case .menu: return .teal
+        case .clipboard: return .green
+        case .logins: return .indigo
+        case .scroll: return .cyan
+        case .scrollSideways: return .mint
+        case .tabs: return .purple
+        case .desktops: return .red
+        case .zoom, .undo, .arrows, .keys, .script: return .brown
+        case .none: break
+        }
+        let kind = activeTaps[0].kind
+        return TapKind.media.contains(kind) ? .pink : TapKind.system.contains(kind) ? .cyan : .orange
     }
 }
 
 extension EdgeSettings {
+    /// Thinner areas have their icons next to them, in millimeters.
+    static let iconDepth = 6.5
+
+    /// Every area, clockwise from the top left.
+    var places: [Place] {
+        func along(_ edge: Edge) -> [Place] { self[edge].areas.indices.map { .edge(edge, $0) } }
+        return [.corner(.topLeft)] + along(.top) + [.corner(.topRight)] + along(.right)
+            + [.corner(.bottomRight)] + along(.bottom).reversed() + [.corner(.bottomLeft)] + along(.left).reversed()
+    }
+
+    /// A color for every area: that of what it does, or another one while that's already taken.
+    var colors: [Place: Color] {
+        let all: [Color] = [.blue, .orange, .green, .purple, .yellow, .pink, .teal, .red, .indigo, .mint, .cyan, .brown]
+        var free = all, colors: [Place: Color] = [:], rest: [Place] = []
+        for place in places {
+            let own = self[place].color
+            if self[place].isOff || free.contains(own) { colors[place] = own } else { rest.append(place) }
+            free.removeAll { $0 == own }
+        }
+        for place in rest {
+            // With more areas than colors, they start over.
+            if free.isEmpty { free = all }
+            colors[place] = free.removeFirst()
+        }
+        return colors
+    }
+
     func label(_ place: Place) -> String {
         switch place {
         case .corner(let corner): return corner.label

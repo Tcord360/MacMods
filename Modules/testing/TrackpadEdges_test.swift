@@ -672,6 +672,11 @@ MainActor.assumeIsolated {
     edges.settings.showsFinger = true
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
+    let used = edges.settings.places.filter { !edges.settings[$0].isOff }.compactMap { edges.settings.colors[$0] }
+    Test.check("every area has a color of its own", used.count > 8 && (Set(used).count == used.count || used.count > 12), "\(used.count) areas, \(Set(used).count) colors")
+    edges.settings.setDepth(5, for: .top)
+    Test.draw(tool.makeSettingsController(), "trackpad-settings-thin")
+    edges.settings.setDepth(8, for: .top)
     for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0)), ("logins", .edge(.left, 0))] {
         let view = TrackpadSettingsView(edges: edges, selection: place, height: 1700)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
