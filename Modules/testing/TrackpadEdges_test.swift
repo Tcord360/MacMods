@@ -703,10 +703,16 @@ MainActor.assumeIsolated {
     }
     for place in full.places { full[place] = EdgeArea(taps: [TapAction(kind: .playPause)]) }
     let spots = full.places.map { full.iconSpot($0, pad, scale: PadEditor.width / pad.width).insetBy(dx: 2, dy: 2) }
-    let clashes = spots.indices.flatMap { a in spots.indices.filter { $0 > a && spots[a].intersects(spots[$0]) }.map { "\(full.label(full.places[a])) + \(full.label(full.places[$0]))" } }
+    var clashes: [String] = []
+    for a in spots.indices {
+        for b in spots.indices where b > a && spots[a].intersects(spots[b]) {
+            clashes.append(full.label(full.places[a]) + " + " + full.label(full.places[b]))
+        }
+    }
     Test.check("icons next to thin areas don't overlap", spots.count == 28 && clashes.isEmpty, "\(spots.count) areas, \(clashes)")
     let around = full.places.compactMap { full.colors[$0] }
-    let same = around.indices.filter { EdgeSettings.isAlike(around[$0], around[($0 + 1) % around.count]) }
+    var same: [Int] = []
+    for index in around.indices where EdgeSettings.isAlike(around[index], around[(index + 1) % around.count]) { same.append(index) }
     Test.check("areas next to each other don't look alike", around.count == 28 && same.isEmpty, "\(same)")
     let before = edges.settings
     edges.settings = full

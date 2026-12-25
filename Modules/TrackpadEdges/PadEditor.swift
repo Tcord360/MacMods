@@ -449,9 +449,16 @@ extension EdgeSettings {
 
     /// Every area, clockwise from the top left.
     var places: [Place] {
-        func along(_ edge: Edge) -> [Place] { self[edge].areas.indices.map { .edge(edge, $0) } }
-        return [.corner(.topLeft)] + along(.top) + [.corner(.topRight)] + along(.right)
-            + [.corner(.bottomRight)] + along(.bottom).reversed() + [.corner(.bottomLeft)] + along(.left).reversed()
+        func along(_ edge: Edge) -> [Place] { self[edge].areas.indices.map { Place.edge(edge, $0) } }
+        var places: [Place] = [.corner(.topLeft)]
+        places += along(.top)
+        places.append(.corner(.topRight))
+        places += along(.right)
+        places.append(.corner(.bottomRight))
+        places += along(.bottom).reversed()
+        places.append(.corner(.bottomLeft))
+        places += along(.left).reversed()
+        return places
     }
 
     /// Where the icons of a thin area go in a picture at `scale`: past the handle on its inner side.
@@ -461,10 +468,12 @@ extension EdgeSettings {
         func scaled(_ at: Place) -> CGRect { self.rect(at, pad).applying(CGAffineTransform(scaleX: scale, y: scale)) }
         func spot(_ corner: Corner) -> CGRect {
             // Past the edges too, if those go in further.
-            let across = max(cornerSize, self[corner.isLeft ? .left : .right].depth) * scale + gap
-            let down = max(cornerSize, self[corner.isTop ? .top : .bottom].depth) * scale + gap
-            return CGRect(x: corner.isLeft ? across : pad.width * scale - across - square,
-                          y: corner.isTop ? down : pad.height * scale - down - square, width: square, height: square)
+            let side: Edge = corner.isLeft ? .left : .right, end: Edge = corner.isTop ? .top : .bottom
+            let across: Double = max(cornerSize, self[side].depth) * scale + gap
+            let down: Double = max(cornerSize, self[end].depth) * scale + gap
+            let x: Double = corner.isLeft ? across : pad.width * scale - across - square
+            let y: Double = corner.isTop ? down : pad.height * scale - down - square
+            return CGRect(x: x, y: y, width: square, height: square)
         }
         /// The part of an area between the corners, or its far end if it's next to one and short.
         func between(_ from: Double, _ to: Double, _ low: Double, _ high: Double) -> (start: Double, length: Double) {
@@ -489,7 +498,10 @@ extension EdgeSettings {
     /// Colors that are hard to tell apart when they're next to each other.
     private static let alike: [Set<Color>] = [[.pink, .red], [.teal, .cyan, .mint], [.blue, .indigo]]
 
-    static func isAlike(_ a: Color, _ b: Color) -> Bool { a == b || alike.contains { $0.contains(a) && $0.contains(b) } }
+    static func isAlike(_ a: Color, _ b: Color) -> Bool {
+        if a == b { return true }
+        return alike.contains { (colors: Set<Color>) -> Bool in colors.contains(a) && colors.contains(b) }
+    }
 
     /// A color for every area: that of what it does, or another one while that's already taken or
     /// too much like the one next to it.
@@ -499,9 +511,11 @@ extension EdgeSettings {
         var free = all, colors: [Place: Color] = [:]
         for place in places where self[place].isOff { colors[place] = self[place].color }
         func suits(_ color: Color, _ index: Int) -> Bool {
-            [index + 1, index + used.count - 1].allSatisfy { next in
-                colors[used[next % used.count]].map { !Self.isAlike($0, color) } ?? true
+            let after = used[(index + 1) % used.count], before = used[(index + used.count - 1) % used.count]
+            for neighbor in [before, after] {
+                if let taken = colors[neighbor], Self.isAlike(taken, color) { return false }
             }
+            return true
         }
         for (index, place) in used.enumerated() where free.contains(self[place].color) && suits(self[place].color, index) {
             colors[place] = self[place].color
@@ -510,8 +524,9 @@ extension EdgeSettings {
         for (index, place) in used.enumerated() where colors[place] == nil {
             // With more areas than colors, they start over.
             if free.isEmpty { free = all }
-            let again = used.count > all.count ? all.first { suits($0, index) } : nil
-            let color = free.first { suits($0, index) } ?? again ?? free[0]
+            var choice: Color? = free.first { suits($0, index) }
+            if choice == nil, used.count > all.count { choice = all.first { suits($0, index) } }
+            let color: Color = choice ?? free[0]
             colors[place] = color
             free.removeAll { $0 == color }
         }
