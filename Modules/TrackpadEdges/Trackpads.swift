@@ -59,8 +59,8 @@ final class Trackpads {
         handler(pad, contacts(touches, Int(count), pad.size))
     }
 
-    /// Each touch is a record of 96 bytes: among others its number, its state, its place from 0 to 1
-    /// with the vertical axis running up, and its oval.
+    /// Each touch is a record of 96 bytes: among others its number, its state, and its place from 0
+    /// to 1 with the vertical axis running up.
     static func contacts(_ touches: UnsafeRawPointer?, _ count: Int, _ size: CGSize) -> [Contact] {
         guard let touches, count > 0 else { return [] }
         return (0..<count).compactMap { index in
@@ -71,10 +71,7 @@ final class Trackpads {
             let y = Double(touch.load(fromByteOffset: 36, as: Float.self))
             guard (-0.1...1.1).contains(x), (-0.1...1.1).contains(y) else { return nil }
             return Contact(id: touch.load(fromByteOffset: 16, as: Int32.self),
-                           at: CGPoint(x: min(1, max(0, x)) * size.width, y: (1 - min(1, max(0, y))) * size.height),
-                           long: Double(touch.load(fromByteOffset: 60, as: Float.self)),
-                           short: Double(touch.load(fromByteOffset: 64, as: Float.self)),
-                           angle: Double(touch.load(fromByteOffset: 56, as: Float.self)))
+                           at: CGPoint(x: min(1, max(0, x)) * size.width, y: (1 - min(1, max(0, y))) * size.height))
         }
     }
 

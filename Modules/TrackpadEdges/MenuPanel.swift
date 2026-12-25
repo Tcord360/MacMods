@@ -10,6 +10,7 @@ final class MenuPanel {
         @Published var options: [TapAction] = []
         @Published var hasCancel = false
         @Published var hasNames = false
+        @Published var color = Color.accentColor
         /// Nil while the finger is out of the area. One past the last option is Cancel.
         @Published var chosen: Int?
     }
@@ -17,11 +18,12 @@ final class MenuPanel {
     private let model = Model()
     private var panel: EdgePanel?
 
-    func show(_ options: [TapAction], _ action: SlideAction, chosen: Int) {
+    func show(_ options: [TapAction], _ action: SlideAction, chosen: Int, color: Color) {
         model.options = options
         model.hasCancel = action.hasCancel
         model.hasNames = action.hasNames
         model.chosen = chosen
+        model.color = color
         let panel = panel ?? EdgePanel(MenuView(model: model))
         self.panel = panel
         panel.showAtBottom()
@@ -36,6 +38,7 @@ private struct MenuView: View {
 
     var body: some View {
         MenuPopup(options: model.options, hasCancel: model.hasCancel, hasNames: model.hasNames, chosen: model.chosen)
+            .environment(\.selectionColor, model.color)
     }
 }
 
@@ -47,6 +50,7 @@ struct MenuPopup: View {
     let chosen: Int?
     /// In Settings, for a click on an option.
     var select: ((UUID) -> Void)?
+    @Environment(\.selectionColor) private var selectionColor
 
     private static let spacing = 3.0, padding = 7.0, dividerWidth = 1.0
     private var itemSize: CGSize { Self.itemSize(hasNames) }
@@ -88,8 +92,8 @@ struct MenuPopup: View {
         .frame(width: itemSize.width, height: itemSize.height)
         .accessibilityElement()
         .accessibilityLabel(title)
-        .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-        .background(isChosen ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .foregroundStyle(isChosen ? AnyShapeStyle(selectionColor.readable) : AnyShapeStyle(.primary))
+        .background(isChosen ? selectionColor : .clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 }
 

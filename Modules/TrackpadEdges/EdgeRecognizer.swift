@@ -13,10 +13,6 @@ struct Contact: Equatable {
     var id: Int32
     /// In millimeters from the top left.
     var at: CGPoint
-    /// The oval that touches the trackpad, as macOS gives it. Zero when it doesn't say.
-    var long = 0.0
-    var short = 0.0
-    var angle = 0.0
 }
 
 struct EdgeRecognizer {
@@ -97,7 +93,11 @@ struct EdgeRecognizer {
     }
 
     private var phase = Phase.idle
+    /// The fingers of the last time.
+    private var before: Set<Int32> = []
     private var sequence: Sequence?
+    /// Where the last slide began.
+    private(set) var slidePlace: Place?
     private var tapped = -TimeInterval.infinity
     /// When the fingers of a touch that wasn't a tap were last off.
     private var emptied = -TimeInterval.infinity
@@ -126,7 +126,8 @@ struct EdgeRecognizer {
     /// The fingers on the trackpad now. `busy`: a key was pressed a moment ago, or the mouse button is
     /// down because something is being dragged. A finger that lands then is left alone.
     mutating func update(_ contacts: [Contact], pad: CGSize, settings: EdgeSettings, time: TimeInterval, busy: Bool) -> [Output] {
-        endLost(time) + step(contacts, pad, settings, time, busy) + tick(time)
+        defer { before = Set(contacts.map(\.id)) }
+        return endLost(time) + step(contacts, pad, settings, time, busy) + tick(time)
     }
 
     private mutating func step(_ contacts: [Contact], _ pad: CGSize, _ settings: EdgeSettings, _ time: TimeInterval, _ busy: Bool) -> [Output] {
@@ -204,10 +205,10 @@ struct EdgeRecognizer {
         }
     }
 
-    /// The finger of a slide can come back with another number.
+    /// The finger of a slide can come back with another number. One that was there already is another finger.
     private mutating func find(_ slide: Slide, _ contacts: [Contact], _ time: TimeInterval) -> [Output] {
         func distance(_ contact: Contact) -> Double { hypot(contact.at.x - slide.last.x, contact.at.y - slide.last.y) }
-        guard let nearest = contacts.min(by: { distance($0) < distance($1) }), distance(nearest) < Self.blinkDistance else {
+        guard let nearest = contacts.filter({ !before.contains($0.id) }).min(by: { distance($0) < distance($1) }), distance(nearest) < Self.blinkDistance else {
             phase = .ignoring
             emptied = time
             return [.slideEnded]
@@ -228,6 +229,7 @@ struct EdgeRecognizer {
     }
 
     private mutating func begin(_ touch: Touch, _ edge: Edge) -> [Output] {
+        slidePlace = touch.place
         // Right and up are up, unless it's reversed. The vertical axis runs down.
         let goesUp = !touch.area.slide.kind.goesDown
         let sign = (edge.isHorizontal || !goesUp ? 1.0 : -1.0) * (touch.area.slide.reversed ? -1 : 1)

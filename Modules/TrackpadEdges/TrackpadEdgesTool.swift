@@ -40,6 +40,8 @@ struct TrackpadSettingsView: View {
     @ObservedObject var edges: TrackpadEdges
     @State var selection = Place.edge(.top, 0)
     var height = 720.0
+    /// Only to follow it when it changes.
+    @AppStorage(SelectionColor.sharedKey) private var sharedColor = SelectionColor.mac.name
 
     private var pad: CGSize { edges.padSize }
 
@@ -47,16 +49,29 @@ struct TrackpadSettingsView: View {
         // The trackpad stays in sight while the settings of an area scroll.
         VStack(spacing: 0) {
             PadEditor(edges: edges, selection: $selection).padding(.top, 16)
-            depth.frame(width: PadEditor.width, alignment: .leading).padding(.vertical, 6)
+            VStack(alignment: .leading, spacing: 6) {
+                depth
+                Toggle("Only when my finger lands on the very edge of the trackpad", isOn: $edges.settings.onlyAtBorder)
+                    .help("Your finger has to be partly over the metal border when it lands. After that it can move further in.")
+            }
+            .frame(width: PadEditor.width, alignment: .leading)
+            .padding(.vertical, 6)
             form
         }
         .frame(width: 540, height: height)
+        .tint(color)
+        .environment(\.selectionColor, color)
         .onAppear {
             edges.isEditing = true
             // Otherwise the first number field takes the keyboard.
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .onDisappear { edges.isEditing = false }
+    }
+
+    private var color: Color {
+        _ = sharedColor
+        return edges.settings.selectionColor(nil, at: selection)
     }
 
     private var form: some View {
@@ -80,6 +95,15 @@ struct TrackpadSettingsView: View {
             }
 
             ShapeSection(edges: edges)
+
+            Section {
+                Toggle("Use the color of the area for what's selected", isOn: Binding { edges.settings.color == .area } set: { edges.settings.color = $0 ? .area : .shared })
+                Toggle("Color the bars in the popups too", isOn: $edges.settings.colorsBars)
+            } header: {
+                Text("Color")
+            } footer: {
+                SectionNote("The areas have their colors in the picture above. Otherwise it's the same color as in all of MacMod's. An area with a popup to choose from can also have a color of its own.")
+            }
 
             Section("Feel") {
                 Toggle("Clicks in the trackpad", isOn: $edges.settings.haptics.isOn)

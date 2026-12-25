@@ -14,6 +14,7 @@ struct ListItem: Identifiable {
 final class ListPanel {
     fileprivate final class Model: ObservableObject {
         @Published var items: [ListItem] = []
+        @Published var color = Color.accentColor
         /// Nil while the finger is out of the area.
         @Published var chosen: Int?
     }
@@ -21,7 +22,8 @@ final class ListPanel {
     private let model = Model()
     private var panel: EdgePanel?
 
-    func show(_ items: [ListItem]) {
+    func show(_ items: [ListItem], color: Color) {
+        model.color = color
         model.items = items
         model.chosen = 0
         let panel = panel ?? EdgePanel(ListPanelView(model: model))
@@ -36,13 +38,14 @@ final class ListPanel {
 private struct ListPanelView: View {
     @ObservedObject var model: ListPanel.Model
 
-    var body: some View { ListPopup(items: model.items, chosen: model.chosen) }
+    var body: some View { ListPopup(items: model.items, chosen: model.chosen).environment(\.selectionColor, model.color) }
 }
 
 /// The popup itself, which Settings shows as well.
 struct ListPopup: View {
     let items: [ListItem]
     let chosen: Int?
+    @Environment(\.selectionColor) private var selectionColor
 
     var body: some View {
         VStack(spacing: 2) {
@@ -62,8 +65,8 @@ struct ListPopup: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .background(isChosen ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .foregroundStyle(isChosen ? AnyShapeStyle(selectionColor.readable) : AnyShapeStyle(.primary))
+                .background(isChosen ? selectionColor : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
         }
         .frame(width: 320)

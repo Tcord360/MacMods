@@ -53,8 +53,11 @@ jobs:
             TAG="macmod-$TOOL_ID"
             OLD=$(gh release download "$TAG" --pattern module.json --output - 2>/dev/null | jq .build || true)
             if [ "$NEW" -le "${OLD:-0}" ]; then echo "$TITLE $NEW is already out"; continue; fi
-            gh release delete "$TAG" --yes --cleanup-tag || true
-            gh release create "$TAG" "build/modules/$NAME/$NAME.macmod.zip" "build/modules/$NAME/module.json" \
-              --latest=false --title "$TITLE (build $NEW)" \
+            # Uploaded as a draft first, so the old release is gone for only a moment.
+            gh release delete "$TAG-next" --yes 2>/dev/null || true
+            gh release create "$TAG-next" "build/modules/$NAME/$NAME.macmod.zip" "build/modules/$NAME/module.json" \
+              --draft --title "$TITLE (build $NEW)" \
               --notes "$TITLE for MacMod's, built from ${GITHUB_SHA::7}. MacMod's installs it by itself from its update button."
+            gh release delete "$TAG" --yes --cleanup-tag || true
+            gh release edit "$TAG-next" --tag "$TAG" --target "$GITHUB_SHA" --draft=false --latest=false
           done
