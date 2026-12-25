@@ -174,7 +174,6 @@ final class TrackpadEdges: ObservableObject {
         let isTyping = !contacts.isEmpty && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 0.3
         let pointer = CGEvent(source: nil)?.location ?? .zero
         let flags = CGEventSource.flagsState(.combinedSessionState)
-        noteLanding(contacts, size)
         let (outputs, shows, deadline, step, start, line) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?, Drawing.Step, CGPoint, [CGPoint]?) in
             live.lastFrame = time
             if !live.wasTouched, !live.isHolding { live.pointer = pointer }
@@ -200,22 +199,6 @@ final class TrackpadEdges: ObservableObject {
         }
         if let deadline { tick(at: deadline, pad) }
     }
-
-    /// Writes down how a finger that lands near an edge touches it, to find out how well one that
-    /// hangs over the edge can be told apart.
-    nonisolated private func noteLanding(_ contacts: [Contact], _ size: CGSize) {
-        let isNew = landed.withLock { landed in
-            defer { landed = contacts.first?.id }
-            return contacts.count == 1 && landed != contacts[0].id
-        }
-        guard isNew, let finger = contacts.first else { return }
-        let nearest = min(finger.at.x, finger.at.y, size.width - finger.at.x, size.height - finger.at.y)
-        guard nearest < 12 else { return }
-        Self.log.notice("Landed at \(finger.at.x, format: .fixed(precision: 1), privacy: .public), \(finger.at.y, format: .fixed(precision: 1), privacy: .public) mm, oval \(finger.long, format: .fixed(precision: 1), privacy: .public) x \(finger.short, format: .fixed(precision: 1), privacy: .public) at \(finger.angle, format: .fixed(precision: 2), privacy: .public)")
-    }
-
-    nonisolated private static let log = Logger(subsystem: EdgeSettings.suite, category: "landings")
-    private let landed = OSAllocatedUnfairLock<Int32?>(initialState: nil)
 
     private func sketched(_ points: [CGPoint], _ pad: CGSize) {
         guard recordsShape, points != sketch.points else { return }

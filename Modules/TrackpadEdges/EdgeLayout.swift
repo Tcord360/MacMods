@@ -158,6 +158,11 @@ struct EdgeSettings: Codable, Equatable {
     /// Of what's selected, and whether the bars in the popups have it too.
     var color = SelectionColor.shared
     var colorsBars = false
+    /// Only a finger that lands on the border of the trackpad counts, however deep the areas are.
+    var onlyAtBorder = false
+    /// How far from the border the trackpad can still place a finger that's partly over it, in
+    /// millimeters. Most of those are at 0; one that's just inside is rarely closer than this.
+    static let border = 1.0
     /// Any slide stops when the finger leaves its strip.
     var stopsOutside = false
     /// In the editor: whether areas snap into place, and whether your finger is shown.
@@ -179,6 +184,7 @@ struct EdgeSettings: Codable, Equatable {
         logins = try saved.decodeIfPresent(LoginOptions.self, forKey: .logins) ?? LoginOptions()
         color = try saved.decodeIfPresent(SelectionColor.self, forKey: .color) ?? .shared
         colorsBars = try saved.decodeIfPresent(Bool.self, forKey: .colorsBars) ?? false
+        onlyAtBorder = try saved.decodeIfPresent(Bool.self, forKey: .onlyAtBorder) ?? false
         stopsOutside = try saved.decodeIfPresent(Bool.self, forKey: .stopsOutside) ?? false
         snapsToGrid = try saved.decodeIfPresent(Bool.self, forKey: .snapsToGrid) ?? true
         showsFinger = try saved.decodeIfPresent(Bool.self, forKey: .showsFinger) ?? false
@@ -317,11 +323,12 @@ struct EdgeSettings: Codable, Equatable {
     /// The area a finger lands in, if that area does something. A corner without an action belongs
     /// to the edges next to it.
     func place(at point: CGPoint, _ pad: CGSize) -> Place? {
+        if onlyAtBorder, min(point.x, point.y, pad.width - point.x, pad.height - point.y) > Self.border { return nil }
         if let corner = Corner.allCases.first(where: { rect(.corner($0), pad).contains(point) }),
            !self[.corner(corner)].isOff { return .corner(corner) }
         let near = Edge.allCases
             .map { (edge: $0, at: position(point, on: $0, pad)) }
-            .filter { $0.at.distance <= self[$0.edge].depth }
+            .filter { $0.at.distance <= (onlyAtBorder ? Self.border : self[$0.edge].depth) }
             .map { (place: Place.edge($0.edge, self[$0.edge].index(at: $0.at.fraction)), distance: $0.at.distance) }
             .filter { !self[$0.place].isOff }
         return near.min { $0.distance < $1.distance }?.place

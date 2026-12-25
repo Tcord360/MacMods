@@ -49,7 +49,13 @@ struct TrackpadSettingsView: View {
         // The trackpad stays in sight while the settings of an area scroll.
         VStack(spacing: 0) {
             PadEditor(edges: edges, selection: $selection).padding(.top, 16)
-            depth.frame(width: PadEditor.width, alignment: .leading).padding(.vertical, 6)
+            VStack(alignment: .leading, spacing: 6) {
+                depth
+                Toggle("Only when my finger lands on the very edge of the trackpad", isOn: $edges.settings.onlyAtBorder)
+                    .help("Your finger has to be partly over the metal border when it lands. After that it can move further in.")
+            }
+            .frame(width: PadEditor.width, alignment: .leading)
+            .padding(.vertical, 6)
             form
         }
         .frame(width: 540, height: height)

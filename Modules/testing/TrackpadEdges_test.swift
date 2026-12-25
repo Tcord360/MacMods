@@ -424,6 +424,14 @@ MainActor.assumeIsolated {
     let again = moved.flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: JSONEncoder().encode($0)) }
     Test.check("and then each has its own", again == moved && again?[.left].areas[0].slide.steps == 8 && again?[.right].areas[0].slide.steps == 24)
 
+    var border = EdgeSettings()
+    border.onlyAtBorder = true
+    border[.corner(.topLeft)].taps = [TapAction(kind: .mute)]
+    Test.check("only on the border", border.place(at: CGPoint(x: 60, y: 0.6), pad) == .edge(.top, 0) && border.place(at: CGPoint(x: 60, y: 1.6), pad) == nil)
+    Test.check("also in the corners", border.place(at: CGPoint(x: 0, y: 6), pad) == .corner(.topLeft) && border.place(at: CGPoint(x: 6, y: 6), pad) == nil)
+    let borderAgain = (try? JSONEncoder().encode(border)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
+    Test.check("that's saved", borderAgain?.onlyAtBorder == true)
+
     // Colors.
     var colored = settings
     colored[.left].areas[0].slide.color = SelectionColor("#3366CC")
@@ -579,7 +587,7 @@ MainActor.assumeIsolated {
     // First with only one, because the same window has to grow for the rest.
     for count in [1, 4, ClipHistory.max] {
         let clips = Array(history.clips.prefix(count)), size = popupSize(clips)
-        row.show(clips, reversed: false)
+        row.show(clips, reversed: false, color: .blue)
         Test.wait(0.4)
         let frame = row.frame ?? .zero
         Test.check("\(count) copied things fit on the screen", screen.contains(frame) && abs(frame.width - size.width) < 1 && abs(frame.height - size.height) < 1,
