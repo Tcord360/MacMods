@@ -81,6 +81,24 @@ struct TrackpadSettingsView: View {
 
             ShapeSection(edges: edges)
 
+            Section {
+                Toggle("Snap to the steps", isOn: $edges.settings.haptics.snapsToSteps)
+                LabeledContent("Number of steps") {
+                    HStack {
+                        Slider(value: Binding { Double(edges.settings.haptics.steps) } set: { edges.settings.haptics.steps = Int($0.rounded()) },
+                               in: Double(HapticSettings.allSteps.lowerBound)...Double(HapticSettings.allSteps.upperBound))
+                            .frame(width: 150)
+                            .labelsHidden()
+                        Text("\(edges.settings.haptics.steps)").monospacedDigit().frame(width: 30, alignment: .trailing)
+                    }
+                }
+                StepBar(value: 0.5, steps: edges.settings.haptics.steps).padding(.vertical, 4)
+            } header: {
+                Text("Volume and brightness")
+            } footer: {
+                SectionNote("The play bar has the same steps, but doesn't snap to them. macOS's own popup always has 16.")
+            }
+
             Section("Feel") {
                 Toggle("Clicks in the trackpad", isOn: $edges.settings.haptics.isOn)
                 if edges.settings.haptics.isOn {
@@ -92,9 +110,6 @@ struct TrackpadSettingsView: View {
                     Toggle("When you tap", isOn: $edges.settings.haptics.onTaps)
                     Toggle("While you slide", isOn: $edges.settings.haptics.onSlides)
                     if edges.settings.haptics.onSlides {
-                        Picker("Steps in volume, brightness and the play bar", selection: $edges.settings.haptics.steps) {
-                            ForEach([8, 16, 32], id: \.self) { Text("\($0)").tag($0) }
-                        }
                         SizeRow(title: "Distance between clicks when scrolling", range: 2...15, millimeters: $edges.settings.haptics.spacing)
                     }
                 }
@@ -111,7 +126,7 @@ struct TrackpadSettingsView: View {
             } header: {
                 Text("General")
             } footer: {
-                SectionNote("macOS decides where its own popup shows, and always goes in 16 steps. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. A slide with a list to choose from always cancels when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
+                SectionNote("macOS decides where its own popup shows. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. A slide with a list to choose from always cancels when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
             }
         }
         .formStyle(.grouped)

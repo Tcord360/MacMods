@@ -138,18 +138,20 @@ final class ActionRunner {
         case .none: return
         case .level(let level, let value):
             let new = min(1, max(0, value + distance / Self.fullSlide))
-            guard new != value else { return }
             slide = .level(level, value: new)
-            level.set(new)
-            show(action.kind.symbol, action.kind.label, new)
-            clickSteps(from: value, to: new)
+            let before = feel.snapped(value), now = feel.snapped(new)
+            guard now != before else { return }
+            level.set(now)
+            show(action.kind.symbol, action.kind.label, now)
+            clickSteps(from: before, to: now)
         case .keys(let up, let down, nil):
             step(distance, 5) { ($0 ? up : down).press() }
         case .keys(let up, let down, let level?):
-            // macOS goes in 16 steps, each in quarters.
-            step(distance, Self.fullSlide / 64, clicks: false) { isUp in
-                (isUp ? up : down).press(quarter: true)
-                quarters += isUp ? 1 : -1
+            // macOS goes in 16 steps, or in quarters of them.
+            let size = feel.snapsToSteps ? 4 : 1
+            step(distance, Self.fullSlide / 64 * Double(size), clicks: false) { isUp in
+                (isUp ? up : down).press(quarter: size == 1)
+                quarters += isUp ? size : -size
                 let value = level.get() ?? 0.5
                 if quarters % 4 == 0, isUp ? value < 1 : value > 0 { click(sliding: true) }
             }
@@ -235,7 +237,8 @@ final class ActionRunner {
     private func clickSteps(from old: Double, to new: Double) {
         if new != old, new == 0 || new == 1 { return click(feel.strength.stronger, sliding: true) }
         let steps = Double(feel.steps)
-        if Int(old * steps) != Int(new * steps) { click(sliding: true) }
+        // A snapped value can be a hair below its step.
+        if Int(old * steps + 1e-6) != Int(new * steps + 1e-6) { click(sliding: true) }
     }
 
     private func step(_ distance: Double, _ length: Double, clicks: Bool = true, _ each: (_ up: Bool) -> Void) {

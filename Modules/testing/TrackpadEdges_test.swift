@@ -138,6 +138,11 @@ MainActor.assumeIsolated {
     settings.useMediaControls(on: .top, skipping: false, pad)
     Test.check("the media controls have 2.5 cm at both ends", [0, 2].allSatisfy { abs(settings.rect(.edge(.top, $0), pad).width - 25) < 0.001 })
 
+    var feel = HapticSettings()
+    Test.check("a level snaps to the steps", feel.snapped(0.53) == 0.5 && feel.snapped(0.99) == 1 && feel.snapped(0.02) == 0)
+    feel.snapsToSteps = false
+    Test.check("unless that's off", feel.snapped(0.53) == 0.53)
+
     let saved = try! JSONDecoder().decode(EdgeSettings.self, from: JSONEncoder().encode(settings))
     Test.check("the layout can be saved", saved == settings)
 
