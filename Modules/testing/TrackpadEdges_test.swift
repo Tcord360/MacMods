@@ -696,14 +696,15 @@ MainActor.assumeIsolated {
 
     var seeks: [Double] = []
     let seeker = LiveSeek { seeks.append($0) }
+    let slideStart = Date()
     for second in 1...30 {
         seeker.move(to: Double(second))
         Test.wait(0.02)
     }
-    let during = seeks.count
+    let during = seeks.count, most = Date().timeIntervalSince(slideStart) / 0.12 + 2
     seeker.finish(at: 30.5)
     Test.wait(0.3)
-    Test.check("a song moves along while you slide, but not at every bit", during > 2 && during < 12 && seeks.first == 1, "\(seeks)")
+    Test.check("a song moves along while you slide, but not at every bit", during > 2 && Double(during) <= most && seeks.first == 1, "\(seeks), at most \(most)")
     Test.check("and ends up where you let go", seeks.last == 30.5 && seeks == seeks.sorted())
 
     hud.show(TapKind.skipAhead.symbol, "1:23 / 4:56", isSmall: true)
