@@ -77,7 +77,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest build/MacMods.dmg build/MacMods-app.zip build/version.json \
-            --title "MacMod's 1.0.${BUILD_NUMBER}" \
+          # Uploaded as a draft first, so the old release is gone for only a moment.
+          gh release delete latest-next --yes 2>/dev/null || true
+          gh release create latest-next build/MacMods.dmg build/MacMods-app.zip build/version.json \
+            --draft --title "MacMod's 1.0.${BUILD_NUMBER}" \
             --notes "Built from ${GITHUB_SHA::7}. Open MacMods.dmg and drag MacMod's to Applications, then right-click → Open the first time. Already installed? Use Update in Settings › General."
+          gh release delete latest --yes --cleanup-tag || true
+          gh release edit latest-next --tag latest --target "$GITHUB_SHA" --draft=false

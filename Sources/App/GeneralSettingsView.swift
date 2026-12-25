@@ -241,6 +241,7 @@ struct UpdateHeader: View {
                 status(message)
             case .failed(let message):
                 checkButton("Try Again")
+                if updater.needsRestart { Button("Restart MacMod's") { AppController.shared.restart() } }
                 Text(message)
                     .font(.caption).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
