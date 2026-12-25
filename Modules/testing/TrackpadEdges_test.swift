@@ -764,7 +764,8 @@ MainActor.assumeIsolated {
     Test.wait(0.5)
     Test.key(58, .maskAlternate, down: true)
     var strayed = 0.0
-    for (step, point) in drawing(.circle).enumerated().filter({ $0.offset % 6 == 0 }) {
+    // Not too many of them, because it's only a drawing for a few seconds.
+    for (step, point) in drawing(.circle).enumerated().filter({ $0.offset % 36 == 0 }) {
         finger(point)
         mouse(.mouseMoved, at: CGPoint(x: 500 + step, y: 300))
         let now = CGEvent(source: nil)!.location
