@@ -4,15 +4,21 @@
 // Based on Transcoder.swift from Loomwall (https://github.com/vasuag09/Loomwall), copyright (c) 2026
 // Vasu Agrawal, MIT License: see LICENSE-Loomwall.txt.
 
+import AppKit
 import AVFoundation
 import CoreImage
 import VideoToolbox
 
 enum VideoEncoder {
     enum Purpose {
-        case desktop(longEdge: Int)
+        case desktop(longEdge: Int, rate: Int)
         /// 10-bit HEVC with temporal layers, which macOS uses to slow its moving wallpapers down smoothly.
-        case lockScreen
+        case lockScreen(longEdge: Int, rate: Int)
+    }
+
+    /// The biggest screen in pixels. More than that only costs energy.
+    @MainActor static var screenEdge: Int {
+        min(3840, NSScreen.screens.map { Int(max($0.frame.width, $0.frame.height) * $0.backingScaleFactor) }.max() ?? 2560)
     }
 
     static func encode(_ input: URL, to output: URL, for purpose: Purpose,
@@ -24,8 +30,8 @@ enum VideoEncoder {
 
         let longEdge: Int, maxRate: Double, layered: Bool
         switch purpose {
-        case .desktop(let edge): (longEdge, maxRate, layered) = (edge, 30, false)
-        case .lockScreen: (longEdge, maxRate, layered) = (3840, 60, true)
+        case .desktop(let edge, let rate): (longEdge, maxRate, layered) = (edge, Double(rate), false)
+        case .lockScreen(let edge, let rate): (longEdge, maxRate, layered) = (edge, Double(rate), true)
         }
         let turned = natural.applying(transform)
         let scale = min(1, Double(longEdge) / Double(max(abs(turned.width), abs(turned.height))))

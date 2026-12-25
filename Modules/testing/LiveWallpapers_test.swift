@@ -89,7 +89,7 @@ MainActor.assumeIsolated {
 
     let library = WallpaperLibrary(folder: place.appendingPathComponent("library"), suite: suite)
     let tool = LiveWallpapersTool(library: library, lockVideo: lockVideo)
-    tool.engine.onBattery = { false }
+    tool.engine.batteryLevel = { nil }
     tool.start()
     print("Displays: \(NSScreen.screens.map(\.uuid)), Spaces: \(Spaces.all())")
     Test.check("nothing covers macOS's wallpaper at first", tool.engine.windows.isEmpty)
@@ -115,7 +115,11 @@ MainActor.assumeIsolated {
     // On the desktop.
     _ = Test.script("tell application \"System Events\" to set visible of every process whose visible is true and name is not \"Finder\" to false")
     _ = Test.script("tell application \"Finder\" to close every window")
-    Test.check("the first one went on the desktop", library.choices.everywhere == r.id)
+    Test.check("nothing is set by adding", library.choices.everywhere == nil && library.selected == library.items.last?.id)
+    library.selected = r.id
+    library.choices.spaces["some-other-desktop"] = b.id
+    tool.lockScreen.set(r, as: .desktop)
+    Test.check("one click puts it on every desktop", library.choices.everywhere == r.id && library.choices.spaces.isEmpty && library.choices.lockScreen == nil)
     Test.check("it plays", Test.wait(upTo: 8) { tool.engine.isPlaying(r.id) }, "\(tool.engine.paused.map(\.label) ?? "not paused")")
     Test.wait(1.5)
     Test.check("and you see it", seen() == "red", seen())
@@ -145,16 +149,40 @@ MainActor.assumeIsolated {
     Test.check("pauses when covered", Test.wait(upTo: 5) { !tool.engine.isPlaying(r.id) && tool.engine.paused == .covered })
     cover.close()
     Test.check("goes on when uncovered", Test.wait(upTo: 5) { tool.engine.isPlaying(r.id) })
-    tool.engine.onBattery = { true }
+    tool.engine.batteryLevel = { 19 }
     tool.engine.updatePlayback()
-    Test.check("pauses on battery", !tool.engine.isPlaying(r.id) && tool.engine.paused == .battery)
-    library.pauseOnBattery = false
-    Test.check("unless you don't want that", tool.engine.isPlaying(r.id))
-    tool.engine.onBattery = { false }
+    Test.check("pauses below 20% battery", !tool.engine.isPlaying(r.id) && tool.engine.paused == .battery)
+    tool.engine.batteryLevel = { 20 }
+    tool.engine.updatePlayback()
+    Test.check("plays with more", tool.engine.isPlaying(r.id))
+    library.pauseBelow = 100
+    Test.check("or always pauses on battery", !tool.engine.isPlaying(r.id))
+    library.pauseBelow = 0
+    tool.engine.batteryLevel = { 1 }
+    tool.engine.updatePlayback()
+    Test.check("or never", tool.engine.isPlaying(r.id))
+    tool.engine.batteryLevel = { nil }
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
     Test.check("pauses when the screen turns off", Test.wait(upTo: 2) { !tool.engine.isPlaying(r.id) })
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
     Test.check("and goes on after", Test.wait(upTo: 2) { tool.engine.isPlaying(r.id) })
+
+    // Another frame rate.
+    Test.check("knows the video's own frame rate", library.items[0].highestRate == 60, "\(library.items[0].rate ?? 0)")
+    library.setRate(12, of: r.id, on: .desktop)
+    Test.check("makes a copy for another frame rate", Test.wait(upTo: 30) { library.preparing == nil }, library.problem ?? "")
+    run {
+        let file = library.desktopFile(of: library.items[0])
+        let track = try? await AVURLAsset(url: file).loadTracks(withMediaType: .video).first
+        let rate = (try? await track?.load(.nominalFrameRate)) ?? 0
+        Test.check("with that rate", abs(rate - 12) < 0.5, "\(rate), \(file.lastPathComponent)")
+    }
+    Test.check("without keeping the one from before", !fm.fileExists(atPath: light.path))
+    Test.check("and plays it", Test.wait(upTo: 5) { tool.engine.isPlaying(r.id) })
+    Test.wait(1)
+    Test.check("in sight", seen() == "red", seen())
+    library.setRate(500, of: r.id, on: .lockScreen)
+    Test.check("never more than the video has", library.items[0].rateOnLockScreen == 60 && library.items[0].rateOnDesktop == 12)
 
     // A second Space, made the way a person does.
     /// A button in Mission Control, which the Dock shows.
@@ -220,9 +248,36 @@ MainActor.assumeIsolated {
         print("skip: no second Space here")
     }
 
+    // The wallpaper choice macOS reads, from a file as macOS 15 makes it.
+    do {
+        let before: [String: Any] = [
+            "AllSpacesAndDisplays": ["Type": "idle"], "SystemDefault": ["Type": "individual"], "Future": "kept",
+            "Displays": ["some-display": ["Type": "individual"]], "Spaces": ["some-space": ["Default": ["Type": "individual"]]],
+        ]
+        let data = try! PropertyListSerialization.data(fromPropertyList: before, format: .binary, options: 0)
+        let after = (try? PropertyListSerialization.propertyList(from: LockScreenVideo.choosing(in: data), format: nil)) as? [String: Any]
+        let linked = (after?["AllSpacesAndDisplays"] as? [String: Any])?["Linked"] as? [String: Any]
+        let choice = ((linked?["Content"] as? [String: Any])?["Choices"] as? [[String: Any]])?.first
+        let settings = (choice?["Configuration"] as? Data).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: String]
+        Test.check("the lock screen video is chosen for every desktop", settings == ["assetID": LockScreenVideo.assetID]
+                   && (after?["Displays"] as? [String: Any])?.isEmpty == true && (after?["Spaces"] as? [String: Any])?.isEmpty == true)
+        Test.check("and the rest of the file stays", after?["Future"] as? String == "kept")
+        Test.check("a file that isn't what it should be is left alone", (try? LockScreenVideo.choosing(in: Data("nonsense".utf8))) == nil)
+        let store = system.appendingPathComponent("Store/Index.plist")
+        try! fm.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! data.write(to: store)
+        try! fm.createDirectory(at: system.appendingPathComponent("aerials/macmods"), withIntermediateDirectories: true)
+        run(10) { @MainActor in await lockVideo.choose() }
+        Test.check("choosing it writes that", lockVideo.isChosen)
+        run(10) { @MainActor in await lockVideo.choose() }
+        try! Data("{}".utf8).write(to: system.appendingPathComponent("aerials/macmods/entries.json"))
+        lockVideo.remove()
+        Test.check("taking it off puts the earlier wallpaper back", !lockVideo.isChosen && (try? Data(contentsOf: store)) == data)
+    }
+
     // The lock screen's catalog.
     run(120) { @MainActor in
-        library.choices.lockScreen = r.id
+        library.choices.lockScreen = r.id   // as the button does on macOS 27
         while tool.lockScreen.progress != nil { try? await Task.sleep(nanoseconds: 100_000_000) }
     }
     let video = system.appendingPathComponent("aerials/videos/\(LockScreenVideo.assetID).mov")
@@ -246,7 +301,7 @@ MainActor.assumeIsolated {
         Test.check("the catalog has Apple's and ours", ids == ["apple-1", LockScreenVideo.assetID], "\(ids)")
         Test.check("macOS is pointed at it", lockVideo.setting("AerialManifestLocalPathOverride") as? String == ours.path)
         Test.check("Apple's catalog is as it was", (try? String(contentsOf: apple, encoding: .utf8))?.contains(LockScreenVideo.assetID) == false)
-        Test.check("not chosen in System Settings yet", !lockVideo.isChosen)
+        Test.check("it's chosen, without System Settings", lockVideo.isChosen)
         /// Where macOS thinks it downloaded the video. Another address than the catalog's makes it try again.
         func source() -> String? {
             var bytes = [UInt8](repeating: 0, count: 4096)
@@ -279,7 +334,12 @@ MainActor.assumeIsolated {
         let withDownload = afterRefresh()
         Test.check("and a new download takes over", withDownload == ["apple-1", LockScreenVideo.assetID], "\(withDownload)")
     }
+    library.selected = g.id
     Test.draw(tool.makeSettingsController(), "livewallpapers-settings")
+    let supported = LockScreenVideo.isSupported
+    LockScreenVideo.isSupported = true
+    Test.draw(tool.makeSettingsController(), "livewallpapers-settings-lockscreen")
+    LockScreenVideo.isSupported = supported
     library.choices.lockScreen = nil
     Test.check("taking it off leaves nothing behind", !fm.fileExists(atPath: video.path) && !fm.fileExists(atPath: ours.path)
                && ((try? fm.contentsOfDirectory(atPath: system.appendingPathComponent("aerials/thumbnails").path)) ?? []).isEmpty
@@ -290,7 +350,7 @@ MainActor.assumeIsolated {
     Test.wait(0.5)
     Test.check("a removed wallpaper leaves the desktop", tool.engine.windows.isEmpty && library.choices.everywhere == nil)
     let again = WallpaperLibrary(folder: library.folder, suite: suite)
-    Test.check("the rest is still there after a restart", again.items == [g, b])
+    Test.check("the rest is still there after a restart", again.items == [g, b] && again.pauseBelow == 0)
     library.choices.everywhere = g.id
     tool.stop()
     Test.check("turned off, nothing is left on screen", tool.engine.windows.isEmpty)
