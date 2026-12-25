@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -8,6 +9,55 @@ NSApplication.shared.setActivationPolicy(.accessory)
 final class Seen {
     static var clicks = 0
     static var keys: [(code: Int64, flags: CGEventFlags)] = []
+}
+
+/// Stands in for the Secure Enclave, which GitHub's Macs don't have.
+final class SoftKeys: LoginKeys {
+    var asked = 0
+    func create() throws -> (saved: Data, open: P256.KeyAgreement.PublicKey) {
+        let key = P256.KeyAgreement.PrivateKey()
+        return (key.rawRepresentation, key.publicKey)
+    }
+    func unlock(_ saved: Data, _ reason: String, reuse: TimeInterval, _ done: @escaping (Result<LoginKeys.Agree, Error>) -> Void) {
+        asked += 1
+        done(Result { try P256.KeyAgreement.PrivateKey(rawRepresentation: saved) }.map { key in { try key.sharedSecretFromKeyAgreement(with: $0) } })
+    }
+    func lock() {}
+}
+
+final class Answer { var text: String?? }
+
+/// Another app with a window to log in: a name, a password and a text. It keeps writing down what's in them.
+@MainActor func runForm(_ focus: String, _ file: URL) -> Never {
+    NSApp.setActivationPolicy(.regular)
+    let menu = NSMenu()
+    menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = NSMenu()
+    menu.items[0].submenu?.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    NSApp.mainMenu = menu
+    let name = NSTextField(frame: CGRect(x: 20, y: 90, width: 260, height: 24))
+    let secret = NSSecureTextField(frame: CGRect(x: 20, y: 50, width: 260, height: 24))
+    let notes = NSTextView(frame: CGRect(x: 20, y: 5, width: 260, height: 40))
+    let window = NSWindow(contentRect: CGRect(x: 200, y: 300, width: 300, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+    window.title = "Log in"
+    let views: [NSView] = focus == "alone" ? [name, notes] : [name, secret, notes]
+    for view in views { window.contentView?.addSubview(view) }
+    name.nextKeyView = focus == "alone" ? nil : secret
+    if focus == "name" || focus == "alone" { name.stringValue = "old" }
+    NSApp.finishLaunching()
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(focus == "password" ? secret : focus == "notes" ? notes : name)
+    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+        MainActor.assumeIsolated {
+            let typed = [name.currentEditor()?.string ?? name.stringValue, secret.stringValue, notes.string]
+            try? JSONEncoder().encode(typed).write(to: file, options: .atomic)
+        }
+    }
+    NSApp.run()
+    exit(0)
+}
+
+if CommandLine.arguments.count > 3, CommandLine.arguments[1] == "--form" {
+    MainActor.assumeIsolated { runForm(CommandLine.arguments[2], URL(fileURLWithPath: CommandLine.arguments[3])) }
 }
 
 let pad = CGSize(width: 119, height: 80)
@@ -121,6 +171,11 @@ MainActor.assumeIsolated {
     settings.useMediaControls(on: .top, skipping: false, pad)
     Test.check("the media controls have 2.5 cm at both ends", [0, 2].allSatisfy { abs(settings.rect(.edge(.top, $0), pad).width - 25) < 0.001 })
 
+    var feel = HapticSettings()
+    Test.check("a level snaps to the steps", feel.snapped(0.53) == 0.5 && feel.snapped(0.99) == 1 && feel.snapped(0.02) == 0)
+    feel.snapsToSteps = false
+    Test.check("unless that's off", feel.snapped(0.53) == 0.53)
+
     let saved = try! JSONDecoder().decode(EdgeSettings.self, from: JSONEncoder().encode(settings))
     Test.check("the layout can be saved", saved == settings)
 
@@ -213,6 +268,12 @@ MainActor.assumeIsolated {
     player.tap(CGPoint(x: 20, y: 3)); player.tap(CGPoint(x: 100, y: 3))
     Test.check("skip at the ends", player.take().fired == [.skipBack, .skipAhead])
 
+    player.settings[.edge(.left, 0)].slide = SlideAction(kind: .logins)
+    player.wait(1)
+    player.slide(CGPoint(x: 3, y: 30), CGPoint(x: 3, y: 50))
+    out = player.take()
+    Test.check("the logins go down when you slide down", out.began == [.logins] && out.distance > 10, "\(out.distance)")
+    player.settings[.edge(.left, 0)].slide = SlideAction(kind: .volume)
     player.settings.stopsOutside = true
     player.wait(1)
     player.touch([CGPoint(x: 3, y: 30)])
@@ -290,7 +351,7 @@ MainActor.assumeIsolated {
     Test.check("a shape of your own", ShapeMatcher.match(own.map { CGPoint(x: 20 + $0.x * 1.3, y: 30 + $0.y * 1.2) }, shapes)?.name == "Wave")
 
     var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-    for key in ["shapes", "usesNativePopups", "stopsOutside", "snapsToGrid", "showsFinger"] { old[key] = nil }
+    for key in ["shapes", "usesNativePopups", "stopsOutside", "logins", "snapsToGrid", "showsFinger"] { old[key] = nil }
     old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0]
     let kept = try? JSONDecoder().decode(EdgeSettings.self, from: JSONSerialization.data(withJSONObject: old))
     Test.check("a layout from the first version is kept", kept == settings)
@@ -318,7 +379,12 @@ MainActor.assumeIsolated {
     CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, watcher, 0), .commonModes)
 
     UserDefaults(suiteName: EdgeSettings.suite)?.removePersistentDomain(forName: EdgeSettings.suite)
+    let loginFile = Test.out.appendingPathComponent("trackpad-logins.json")
+    try? FileManager.default.removeItem(at: loginFile)
+    let keys = SoftKeys()
+    let store = LoginStore(loginFile, keys)
     let tool = TrackpadEdgesTool()
+    tool.edges = TrackpadEdges(logins: store)
     let edges = tool.edges
     tool.start()
     Test.wait(0.5)
@@ -431,6 +497,60 @@ MainActor.assumeIsolated {
     Test.wait(0.3)
     Test.check("and leaving the area pastes nothing", Seen.keys.count == 1)
 
+    // MARK: Logins
+
+    let csv = "Title,URL,Username,Password,Notes,OTPAuth\r\nexample.com (me@example.com),https://example.com/,me@example.com,\"a,\"\"b\"\"\",\"two\nlines\",\r\n,https://steam.example,sam,Pa$s é1,,\r\nWithout,https://x.example,nobody,,,\r\n"
+    let imports = ImportedLogin.read(csv)
+    Test.check("logins are read from Apple Passwords' file", imports.map { [$0.name, $0.username, $0.password] } == [["example.com", "me@example.com", "a,\"b\""], ["steam.example", "sam", "Pa$s é1"]], "\(imports.count)")
+    for login in imports { try! store.add(name: login.name, username: login.username, password: login.password) }
+    let written = (try? String(contentsOf: loginFile, encoding: .utf8)) ?? ""
+    let mode = (try? FileManager.default.attributesOfItem(atPath: loginFile.path)[.posixPermissions] as? Int) ?? 0
+    Test.check("no password is in the file, and only you can open it", written.contains("sam") && !written.contains("Pa$s") && mode == 0o600)
+    Test.check("adding doesn't ask for Touch ID", keys.asked == 0)
+    try! store.move(store.logins[1].id, to: 0)
+    try! store.update(store.logins[0].id, name: "Steam", username: "sam", password: nil)
+    let reopened = LoginStore(loginFile, keys)
+    Test.check("the order and names are kept", reopened.logins.map(\.name) == ["Steam", "example.com"])
+
+    // A window of another app to fill it in.
+    @MainActor func fill(_ focus: String) -> (told: String?, name: String, secret: String, notes: String) {
+        let file = Test.out.appendingPathComponent("trackpad-form.json")
+        try? FileManager.default.removeItem(at: file)
+        let app = Process()
+        app.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        app.arguments = ["--form", focus, file.path]
+        try! app.run()
+        defer { app.terminate() }
+        _ = Test.wait(upTo: 10) { FileManager.default.fileExists(atPath: file.path) }
+        AXUIElementSetAttributeValue(AX.app(app.processIdentifier), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        let isInFront = Test.wait(upTo: 5) { NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier }
+        Test.wait(0.7)
+        let answer = Answer()
+        Task { @MainActor in answer.text = .some(await LoginFiller.fill(store.logins[0], from: store, LoginOptions())) }
+        _ = Test.wait(upTo: 12) { answer.text != nil }
+        Test.wait(0.5)
+        let typed = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: file))) ?? ["", "", ""]
+        let told = answer.text ?? "no answer"
+        print("Form \(focus), in front: \(isInFront), \(told ?? "filled in"), \(typed)")
+        return (told, typed[0], typed[1], typed[2])
+    }
+    var form = fill("name")
+    Test.check("a login is filled in from the name field", form.told == nil && form.name == "sam" && form.secret == "Pa$s é1")
+    form = fill("password")
+    Test.check("or only the password, from its field", form.told == nil && form.name.isEmpty && form.secret == "Pa$s é1")
+    form = fill("notes")
+    Test.check("and never in a text", form.told != nil && form.notes.isEmpty && form.secret.isEmpty)
+    form = fill("alone")
+    Test.check("without a password field, the password stays out", form.told != nil && form.name == "sam" && !form.notes.contains("Pa"))
+
+    edges.settings[.edge(.bottom, 0)].slide = SlideAction(kind: .logins)
+    slide(CGPoint(x: 50, y: 77), CGPoint(x: 58, y: 77))
+    Test.screenshot("trackpad-logins")
+    finger(CGPoint(x: 58, y: 40))
+    finger(nil)
+    Test.draw(NSHostingController(rootView: LoginImporter(store: store, file: ImportedFile(url: URL(fileURLWithPath: "/tmp/Passwords.csv"), logins: imports))), "trackpad-import")
+    Test.draw(NSHostingController(rootView: LoginEditor(store: store, draft: EditedLogin(store.logins[0]))), "trackpad-login")
+
     // MARK: Popups
 
     print("Desktops: \(String(describing: Previews.desktops()))")
@@ -540,11 +660,12 @@ MainActor.assumeIsolated {
     edges.settings[.corner(.bottomRight)].taps = [TapAction(kind: .lockScreen), TapAction(pattern: "..", kind: .app, target: "/System/Applications/Calculator.app")]
     while let spot = edges.settings[.bottom].insertion(at: 0.1, max: 4, minLength: 0.06) { edges.settings[.bottom].insert(EdgeArea(taps: [TapAction(kind: .shortcut)]), spot) }
     edges.settings[.edge(.right, 0)].slide = SlideAction(kind: .menu, options: SlideAction.firstOptions)
+    edges.settings[.edge(.left, 0)].slide = SlideAction(kind: .logins)
     edges.settings.shapes.shapes = [DrawnShape(name: "Circle", preset: .circle, action: TapAction(kind: .playPause)), DrawnShape(name: "Zigzag", preset: .zigzag)]
     edges.settings.showsFinger = true
     edges.touches.contacts = [Contact(id: 1, at: CGPoint(x: 58, y: 4))]
     Test.draw(tool.makeSettingsController(), "trackpad-settings")
-    for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0))] {
+    for (name, place) in [("corner", Place.corner(.bottomRight)), ("playbar", .edge(.top, 1)), ("menu", .edge(.right, 0)), ("logins", .edge(.left, 0))] {
         let view = TrackpadSettingsView(edges: edges, selection: place, height: 1700)
         Test.draw(NSHostingController(rootView: view), "trackpad-settings-\(name)")
     }

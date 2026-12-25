@@ -7,10 +7,7 @@ import SwiftUI
 struct OptionSettings: View {
     @Binding var slide: SlideAction
     @State private var selection: UUID?
-    /// The option that's being dragged, where it started and how far the pointer has gone.
-    @State private var dragged: (id: UUID, from: Int, by: Double)?
 
-    private static let rowHeight = 34.0
     private static let previewWidth = 450.0
 
     private var selected: Int? { slide.options.firstIndex { $0.id == selection } ?? slide.options.indices.first }
@@ -46,10 +43,7 @@ struct OptionSettings: View {
                 popup
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .background(LinearGradient(colors: [.indigo.opacity(0.55), .teal.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .popupPreview()
         .help("This is the popup at the bottom of the screen. Click an option to change it.")
     }
 
@@ -57,10 +51,16 @@ struct OptionSettings: View {
 
     private var list: some View {
         VStack(spacing: 0) {
-            ForEach(Array(slide.options.enumerated()), id: \.element.id) { index, option in
-                row(option, index)
-                    .offset(y: offset(option, index))
-                    .zIndex(dragged?.id == option.id ? 1 : 0)
+            ReorderList(items: slide.options, selected: selected.map { slide.options[$0].id }, name: \.title) {
+                selection = $0
+            } move: { id, index in
+                selection = id
+                slide.move(id, to: index)
+            } remove: { id in
+                slide.options.removeAll { $0.id == id }
+            } row: { option in
+                OptionIcon(option: option, size: 14).frame(width: 26, height: 20)
+                Text(option.title).lineLimit(1)
             }
             Menu {
                 group("Open and run", TapKind.open)
@@ -88,56 +88,6 @@ struct OptionSettings: View {
                 }
             }
         }
-    }
-
-    private func row(_ option: TapAction, _ index: Int) -> some View {
-        let isSelected = selected == index
-        return HStack(spacing: 10) {
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.secondary)
-                .frame(width: 26, height: Self.rowHeight)
-                .contentShape(Rectangle())
-                .onHover { $0 ? NSCursor.openHand.push() : NSCursor.pop() }
-                // Global, because the row itself moves along.
-                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { drag(option.id, by: $0.translation.height) }
-                    .onEnded { _ in withAnimation(.snappy(duration: 0.15)) { dragged = nil } })
-                .help("Drag to change the order")
-            OptionIcon(option: option, size: 14).frame(width: 26, height: 20)
-            Text(option.title).lineLimit(1)
-            Spacer(minLength: 0)
-            Button { slide.options.removeAll { $0.id == option.id } } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Remove \(option.title)")
-        }
-        .padding(.trailing, 8)
-        .frame(height: Self.rowHeight)
-        .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.22)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .contentShape(Rectangle())
-        .onTapGesture { selection = option.id }
-        .contextMenu {
-            Button("Move Up") { slide.move(option.id, to: index - 1) }.disabled(index == 0)
-            Button("Move Down") { slide.move(option.id, to: index + 1) }.disabled(index == slide.options.count - 1)
-        }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func offset(_ option: TapAction, _ index: Int) -> Double {
-        guard let dragged, dragged.id == option.id else { return 0 }
-        // Its place in the list already changed; the rest is how far it is from there.
-        let top = Double(dragged.from) * Self.rowHeight + dragged.by
-        return min(Double(slide.options.count - 1) * Self.rowHeight, max(0, top)) - Double(index) * Self.rowHeight
-    }
-
-    private func drag(_ id: UUID, by distance: Double) {
-        guard let index = slide.options.firstIndex(where: { $0.id == id }) else { return }
-        let from = dragged?.id == id ? dragged?.from ?? index : index
-        dragged = (id, from, distance)
-        selection = id
-        let to = min(slide.options.count - 1, max(0, from + Int((distance / Self.rowHeight).rounded())))
-        guard to != index else { return }
-        slide.move(id, to: to)
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     /// By its id, because its place can change while it's being edited.

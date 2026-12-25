@@ -74,24 +74,24 @@ private struct HUDView: View {
     }
 }
 
-/// A level in small steps. The trackpad clicks each time one fills up or empties.
+/// A level as one thin bar with fine lines between its steps, like macOS's own. The trackpad clicks each time one fills up or empties.
 struct StepBar: View {
     let value: Double
     let steps: Int
 
     var body: some View {
-        HStack(spacing: steps > 20 ? 2 : 3) {
+        HStack(spacing: 1) {
             ForEach(0..<steps, id: \.self) { step in
                 let part = min(1, max(0, value * Double(steps) - Double(step)))
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(.primary.opacity(0.22))
+                Rectangle()
+                    .fill(.primary.opacity(0.25))
                     .overlay(alignment: .leading) {
                         GeometryReader { Rectangle().fill(.primary).frame(width: $0.size.width * part) }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
             }
         }
-        .frame(height: 9)
+        .frame(height: 6)
+        .clipShape(Capsule())
         .accessibilityElement()
         .accessibilityValue("\(Int((value * 100).rounded())) percent")
     }

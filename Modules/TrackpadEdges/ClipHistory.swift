@@ -2,7 +2,6 @@
 // while an area uses them. What password managers mark as private is never kept.
 
 import AppKit
-import SwiftUI
 
 struct Clip: Identifiable, Equatable {
     let id = UUID()
@@ -113,59 +112,6 @@ final class ClipHistory {
     }
 }
 
-/// The popup with the clips: the newest at the bottom, so sliding up goes back in time.
-@MainActor
-final class ClipPanel {
-    fileprivate final class Model: ObservableObject {
-        @Published var clips: [Clip] = []
-        /// Nil while the finger is out of the area.
-        @Published var chosen: Int?
-    }
-
-    private let model = Model()
-    private var panel: EdgePanel?
-
-    func show(_ clips: [Clip], chosen: Int) {
-        model.clips = clips
-        model.chosen = chosen
-        let panel = panel ?? EdgePanel(ClipList(model: model))
-        self.panel = panel
-        panel.showAtBottom()
-    }
-
-    func choose(_ index: Int?) { model.chosen = index }
-    func hide() { panel?.orderOut(nil) }
-}
-
-private struct ClipList: View {
-    @ObservedObject var model: ClipPanel.Model
-
-    var body: some View {
-        VStack(spacing: 2) {
-            ForEach(Array(model.clips.enumerated().reversed()), id: \.element.id) { index, clip in
-                let isChosen = model.chosen == index
-                HStack(spacing: 9) {
-                    Group {
-                        if let image = clip.image {
-                            Image(nsImage: image).resizable().scaledToFit()
-                        } else {
-                            Image(systemName: clip.symbol)
-                        }
-                    }
-                    .frame(width: 26, height: 22)
-                    Text(clip.title).font(.callout).lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .background(isChosen ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-        }
-        .frame(width: 320)
-        .padding(9)
-        .edgeGlass(18)
-        .fixedSize()
-        .opacity(model.chosen == nil ? 0.45 : 1)
-    }
+extension Clip {
+    var item: ListItem { ListItem(id: id, title: title, symbol: symbol, image: image) }
 }

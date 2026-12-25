@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 
 enum SlideKind: String, Codable, CaseIterable, Identifiable {
-    case none, menu, clipboard, volume, brightness, keyboardLight, playBar, scroll, scrollSideways, tabs, desktops, zoom, undo, arrows, keys, script
+    case none, menu, clipboard, logins, volume, brightness, keyboardLight, playBar, scroll, scrollSideways, tabs, desktops, zoom, undo, arrows, keys, script
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
         case .none: return "Nothing"
         case .menu: return "Option slider"
         case .clipboard: return "Paste something you copied"
+        case .logins: return "Fill in a login"
         case .volume: return "Volume"
         case .brightness: return "Display brightness"
         case .keyboardLight: return "Keyboard brightness"
@@ -34,6 +35,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
         case .none: return "minus"
         case .menu: return "filemenu.and.selection"
         case .clipboard: return "list.clipboard"
+        case .logins: return "key.fill"
         case .volume: return "speaker.wave.2.fill"
         case .brightness: return "sun.max.fill"
         case .keyboardLight: return "light.max"
@@ -55,6 +57,7 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .menu: return "Next option"
         case .clipboard: return "Older"
+        case .logins: return "Next login"
         case .volume: return "Louder"
         case .brightness, .keyboardLight: return "Brighter"
         case .playBar: return "Ahead"
@@ -83,12 +86,15 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
 
     /// Whether it opens a popup to choose from. Holding still opens it too, and it does something
     /// when the finger lets go.
-    var opensPopup: Bool { self == .menu || self == .clipboard }
+    var opensPopup: Bool { self == .menu || self == .clipboard || self == .logins }
+
+    /// On the sides, down is the direction that goes ahead, because its list runs down.
+    var goesDown: Bool { self == .logins }
 
     /// Millimeters for one step, for the actions that go in steps.
     var step: Double? {
         switch self {
-        case .none, .menu, .clipboard, .volume, .brightness, .keyboardLight, .playBar, .scroll, .scrollSideways: return nil
+        case .none, .menu, .clipboard, .logins, .volume, .brightness, .keyboardLight, .playBar, .scroll, .scrollSideways: return nil
         case .desktops: return 25
         case .arrows: return 8
         case .tabs, .zoom, .undo, .keys, .script: return 12

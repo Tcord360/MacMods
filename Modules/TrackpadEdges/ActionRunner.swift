@@ -9,8 +9,10 @@ final class ActionRunner {
     private let hud = EdgeHUD()
     private let menu = MenuPanel()
     let clips = ClipHistory()
-    private let clipPanel = ClipPanel()
+    private let logins: LoginStore
+    private let list = ListPanel()
     private var showsOnScreen = true
+    private var loginOptions = LoginOptions()
     private var usesNativePopups = false
     /// How many quarter steps the media keys have gone, up minus down.
     private var quarters = 0
@@ -21,6 +23,8 @@ final class ActionRunner {
     /// Millimeters from one option in a menu to the next.
     private static let optionLength = 9.0
     private static let clipLength = 7.0
+
+    init(_ logins: LoginStore) { self.logins = logins }
 
     // MARK: Slides
 
@@ -76,7 +80,13 @@ final class ActionRunner {
             }
             slide = .popup(position: 0, hasStrayed: false)
             hud.hide()
-            clipPanel.show(clips.clips, chosen: 0)
+            list.show(clips.clips.map(\.item), goesUp: true)
+            click(sliding: true)
+        case .logins:
+            guard !logins.logins.isEmpty else { return show(action.kind.symbol, "Add your logins in Settings first") }
+            slide = .popup(position: 0, hasStrayed: false)
+            hud.hide()
+            list.show(logins.logins.map(\.item), goesUp: false)
             click(sliding: true)
         case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
         case .brightness: beginLevel(DisplayLevel(), .brightnessUp, .brightnessDown)
@@ -128,18 +138,20 @@ final class ActionRunner {
         case .none: return
         case .level(let level, let value):
             let new = min(1, max(0, value + distance / Self.fullSlide))
-            guard new != value else { return }
             slide = .level(level, value: new)
-            level.set(new)
-            show(action.kind.symbol, action.kind.label, new)
-            clickSteps(from: value, to: new)
+            let before = feel.snapped(value), now = feel.snapped(new)
+            guard now != before else { return }
+            level.set(now)
+            show(action.kind.symbol, action.kind.label, now)
+            clickSteps(from: before, to: now)
         case .keys(let up, let down, nil):
             step(distance, 5) { ($0 ? up : down).press() }
         case .keys(let up, let down, let level?):
-            // macOS goes in 16 steps, each in quarters.
-            step(distance, Self.fullSlide / 64, clicks: false) { isUp in
-                (isUp ? up : down).press(quarter: true)
-                quarters += isUp ? 1 : -1
+            // macOS goes in 16 steps, or in quarters of them.
+            let size = feel.snapsToSteps ? 4 : 1
+            step(distance, Self.fullSlide / 64 * Double(size), clicks: false) { isUp in
+                (isUp ? up : down).press(quarter: size == 1)
+                quarters += isUp ? size : -size
                 let value = level.get() ?? 0.5
                 if quarters % 4 == 0, isUp ? value < 1 : value > 0 { click(sliding: true) }
             }
@@ -156,7 +168,7 @@ final class ActionRunner {
         case .popup(let position, let hasStrayed):
             guard !hasStrayed else { return }
             let isMenu = action.kind == .menu
-            let last = Double(isMenu ? action.menuItems.count - (action.hasCancel ? 0 : 1) : clips.clips.count - 1)
+            let last = Double(isMenu ? action.menuItems.count - (action.hasCancel ? 0 : 1) : (action.kind == .logins ? logins.logins.count : clips.clips.count) - 1)
             let new = min(last, max(0, position + distance / (isMenu ? Self.optionLength : Self.clipLength)))
             slide = .popup(position: new, hasStrayed: false)
             if Int(new.rounded()) != Int(position.rounded()) {
@@ -184,7 +196,7 @@ final class ActionRunner {
     }
 
     private func choose(_ index: Int?) {
-        if action.kind == .menu { menu.choose(index) } else { clipPanel.choose(index) }
+        if action.kind == .menu { menu.choose(index) } else { list.choose(index) }
     }
 
     /// `finished`: the finger let go, and it wasn't cut short by something else.
@@ -196,12 +208,14 @@ final class ActionRunner {
         }
         if case .popup(let position, let hasStrayed) = slide {
             menu.hide()
-            clipPanel.hide()
+            list.hide()
             let index = Int(position.rounded())
             if finished, !hasStrayed {
                 if action.kind == .menu {
                     let options = action.menuItems
                     if options.indices.contains(index) { perform(options[index], settings) }
+                } else if action.kind == .logins {
+                    if logins.logins.indices.contains(index) { fill(logins.logins[index]) }
                 } else if clips.clips.indices.contains(index) {
                     clips.restore(clips.clips[index])
                     Keys.press(Keys.code(for: "v") ?? 9, .maskCommand)
@@ -212,11 +226,19 @@ final class ActionRunner {
         if finished, case .playBar(let state?) = slide, movedPlayBar { NowPlaying.shared.seek(to: state.elapsed) }
     }
 
+    private func fill(_ login: Login) {
+        let options = loginOptions
+        Task { @MainActor in
+            if let problem = await LoginFiller.fill(login, from: logins, options) { hud.show(SlideKind.logins.symbol, problem) }
+        }
+    }
+
     /// Clicks when a step of the bar in the popup fills up or empties, and firmer at the ends.
     private func clickSteps(from old: Double, to new: Double) {
         if new != old, new == 0 || new == 1 { return click(feel.strength.stronger, sliding: true) }
         let steps = Double(feel.steps)
-        if Int(old * steps) != Int(new * steps) { click(sliding: true) }
+        // A snapped value can be a hair below its step.
+        if Int(old * steps + 1e-6) != Int(new * steps + 1e-6) { click(sliding: true) }
     }
 
     private func step(_ distance: Double, _ length: Double, clicks: Bool = true, _ each: (_ up: Bool) -> Void) {
@@ -426,6 +448,7 @@ final class ActionRunner {
     private func use(_ settings: EdgeSettings) {
         showsOnScreen = settings.showsOnScreen
         usesNativePopups = settings.usesNativePopups
+        loginOptions = settings.logins
         feel = settings.haptics
     }
 

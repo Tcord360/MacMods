@@ -185,7 +185,8 @@ struct EdgeRecognizer {
 
     private mutating func begin(_ touch: Touch, _ edge: Edge) -> [Output] {
         // Right and up are up, unless it's reversed. The vertical axis runs down.
-        let sign = (edge.isHorizontal ? 1.0 : -1.0) * (touch.area.slide.reversed ? -1 : 1)
+        let goesUp = !touch.area.slide.kind.goesDown
+        let sign = (edge.isHorizontal || !goesUp ? 1.0 : -1.0) * (touch.area.slide.reversed ? -1 : 1)
         phase = .sliding(Slide(id: touch.id, last: touch.last, edge: edge, sign: sign, hasPopup: touch.area.slide.kind.opensPopup))
         return finishSequence() + [.slideBegan(touch.area.slide)]
     }
