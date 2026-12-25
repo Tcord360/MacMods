@@ -84,6 +84,9 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// Whether it sets a level, which can snap to steps.
+    var isLevel: Bool { self == .volume || self == .brightness || self == .keyboardLight }
+
     /// Whether it opens a popup to choose from. Holding still opens it too, and it does something
     /// when the finger lets go.
     var opensPopup: Bool { self == .menu || self == .clipboard || self == .logins }
@@ -125,6 +128,13 @@ struct SlideAction: Codable, Equatable {
     var hasCancel = true
     /// Whether the popup has the names of the options below their icons.
     var hasNames = false
+    /// How many steps a level or the play bar has. The trackpad clicks at each one.
+    var steps = 16
+    /// Volume and brightness only stop at a step.
+    var snapsToSteps = true
+
+    func snapped(_ level: Double) -> Double { snapsToSteps ? (level * Double(steps)).rounded() / Double(steps) : level }
+    static let allSteps = 4...40
 
     var menuItems: [TapAction] { options.filter { $0.kind != .none } }
 
@@ -150,6 +160,8 @@ extension SlideAction {
         options = try saved.decode([TapAction].self, forKey: .options)
         hasCancel = try saved.decode(Bool.self, forKey: .hasCancel)
         hasNames = try saved.decodeIfPresent(Bool.self, forKey: .hasNames) ?? false
+        steps = try saved.decodeIfPresent(Int.self, forKey: .steps) ?? 16
+        snapsToSteps = try saved.decodeIfPresent(Bool.self, forKey: .snapsToSteps) ?? true
     }
 }
 

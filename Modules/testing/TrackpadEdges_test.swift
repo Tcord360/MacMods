@@ -171,7 +171,7 @@ MainActor.assumeIsolated {
     settings.useMediaControls(on: .top, skipping: false, pad)
     Test.check("the media controls have 2.5 cm at both ends", [0, 2].allSatisfy { abs(settings.rect(.edge(.top, $0), pad).width - 25) < 0.001 })
 
-    var feel = HapticSettings()
+    var feel = SlideAction(kind: .volume)
     Test.check("a level snaps to the steps", feel.snapped(0.53) == 0.5 && feel.snapped(0.99) == 1 && feel.snapped(0.02) == 0)
     feel.snapsToSteps = false
     Test.check("unless that's off", feel.snapped(0.53) == 0.53)
@@ -355,6 +355,13 @@ MainActor.assumeIsolated {
     old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0]
     let kept = try? JSONDecoder().decode(EdgeSettings.self, from: JSONSerialization.data(withJSONObject: old))
     Test.check("a layout from the first version is kept", kept == settings)
+
+    old["haptics"] = ["isOn": true, "strength": "medium", "onTaps": true, "onSlides": true, "spacing": 5.0, "steps": 24, "snapsToSteps": false]
+    var moved = try? JSONDecoder().decode(EdgeSettings.self, from: JSONSerialization.data(withJSONObject: old))
+    Test.check("the steps that every slider shared go to each of them", Edge.allCases.allSatisfy { moved?[$0].areas.allSatisfy { $0.slide.steps == 24 && !$0.slide.snapsToSteps } == true })
+    moved?[.left].areas[0].slide.steps = 8
+    let again = moved.flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: JSONEncoder().encode($0)) }
+    Test.check("and then each has its own", again == moved && again?[.left].areas[0].slide.steps == 8 && again?[.right].areas[0].slide.steps == 24)
 
     // What a touch looks like in memory.
     var record = [UInt8](repeating: 0, count: 192)

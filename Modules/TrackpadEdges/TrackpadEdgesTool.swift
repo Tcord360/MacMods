@@ -81,24 +81,6 @@ struct TrackpadSettingsView: View {
 
             ShapeSection(edges: edges)
 
-            Section {
-                Toggle("Snap to the steps", isOn: $edges.settings.haptics.snapsToSteps)
-                LabeledContent("Number of steps") {
-                    HStack {
-                        Slider(value: Binding { Double(edges.settings.haptics.steps) } set: { edges.settings.haptics.steps = Int($0.rounded()) },
-                               in: Double(HapticSettings.allSteps.lowerBound)...Double(HapticSettings.allSteps.upperBound))
-                            .frame(width: 150)
-                            .labelsHidden()
-                        Text("\(edges.settings.haptics.steps)").monospacedDigit().frame(width: 30, alignment: .trailing)
-                    }
-                }
-                StepBar(value: 0.5, steps: edges.settings.haptics.steps).padding(.vertical, 4)
-            } header: {
-                Text("Volume and brightness")
-            } footer: {
-                SectionNote("The play bar has the same steps, but doesn't snap to them. macOS's own popup always has 16.")
-            }
-
             Section("Feel") {
                 Toggle("Clicks in the trackpad", isOn: $edges.settings.haptics.isOn)
                 if edges.settings.haptics.isOn {
