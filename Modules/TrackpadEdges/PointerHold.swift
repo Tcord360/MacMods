@@ -1,6 +1,7 @@
 // Keeps the pointer in place while a finger slides along an edge.
 
 import AppKit
+import os
 
 enum PointerHold {
     private typealias Connection = @convention(c) () -> Int32
@@ -14,19 +15,42 @@ enum PointerHold {
         _ = set(connection(), connection(), "SetsCursorInBackground" as CFString, kCFBooleanTrue)
     }()
 
+    // Only used under the lock of TrackpadEdges.
+    private static var began: TimeInterval = 0
+    private static var warped: TimeInterval = 0
+    private static var moves = 0
+    private static var furthest = 0.0
+    private static let log = Logger(subsystem: "com.tcord360.macmods.trackpad", category: "pointer")
+
     static func begin(at point: CGPoint) {
         _ = allowed
         CGAssociateMouseAndMouseCursorPosition(0)
-        CGWarpMouseCursorPosition(point)
+        began = ProcessInfo.processInfo.systemUptime
+        warped = 0
+        moves = 0
+        furthest = 0
     }
 
-    /// Puts it back, for when it moved after all. macOS can let go of the pointer by itself, so this
-    /// also holds it again.
-    static func keep(at point: CGPoint) {
+    /// Holds it again, for when macOS let go of it. After it's put somewhere, macOS ignores the
+    /// trackpad's movements for a quarter of a second, so doing that often enough keeps it still
+    /// by itself. It may ignore clicks then too, so that's only for a slide (`firmly`).
+    static func keep(at point: CGPoint, firmly: Bool) {
+        let time = ProcessInfo.processInfo.systemUptime
+        let now = CGEvent(source: nil)?.location ?? point
+        let away = Double(hypot(now.x - point.x, now.y - point.y))
+        if away > 0.5 {
+            moves += 1
+            furthest = max(furthest, away)
+        }
+        guard away > 0.5 || firmly && time - warped > 0.08 else { return }
+        warped = time
         CGAssociateMouseAndMouseCursorPosition(0)
-        guard let now = CGEvent(source: nil)?.location, abs(now.x - point.x) > 0.5 || abs(now.y - point.y) > 0.5 else { return }
         CGWarpMouseCursorPosition(point)
     }
 
-    static func end() { CGAssociateMouseAndMouseCursorPosition(1) }
+    static func end() {
+        CGAssociateMouseAndMouseCursorPosition(1)
+        let length = ProcessInfo.processInfo.systemUptime - began
+        log.notice("Held for \(length, format: .fixed(precision: 2), privacy: .public) s, got away \(moves, privacy: .public) times, at most \(furthest, format: .fixed(precision: 1), privacy: .public) points")
+    }
 }

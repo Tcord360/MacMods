@@ -5,6 +5,7 @@
 import AppKit
 import AudioToolbox
 import CoreAudio
+import os
 
 /// Something from 0 to 1. Nil when this Mac doesn't have it or doesn't let it be set.
 protocol Level {
@@ -84,7 +85,27 @@ struct DisplayLevel: Level {
     }
 
     func get() -> Double? { display.flatMap(Self.read) }
-    func set(_ value: Double) { if let display { _ = Self.setter?(display, Float(value)) } }
+
+    /// In the background, because it can take longer than the finger needs for the next step. Then
+    /// only the last one counts.
+    func set(_ value: Double) {
+        guard let display, let setter = Self.setter else { return }
+        let isWaiting = Self.next.withLock { next in
+            defer { next = (display, Float(value)) }
+            return next != nil
+        }
+        guard !isWaiting else { return }
+        Self.queue.async {
+            guard let (display, value) = Self.next.withLock({ next in
+                defer { next = nil }
+                return next
+            }) else { return }
+            _ = setter(display, value)
+        }
+    }
+
+    private static let queue = DispatchQueue(label: "macmods.trackpad.brightness", qos: .userInteractive)
+    private static let next = OSAllocatedUnfairLock<(CGDirectDisplayID, Float)?>(initialState: nil)
 }
 
 struct KeyboardLightLevel: Level {

@@ -13,6 +13,10 @@ struct Contact: Equatable {
     var id: Int32
     /// In millimeters from the top left.
     var at: CGPoint
+    /// The oval that touches the trackpad, as macOS gives it. Zero when it doesn't say.
+    var long = 0.0
+    var short = 0.0
+    var angle = 0.0
 }
 
 struct EdgeRecognizer {
@@ -36,6 +40,8 @@ struct EdgeRecognizer {
     static let strayMargin = 4.0
     /// The trackpad can lose a moving finger for a moment. When one is back this soon, it didn't land.
     static let blink = 0.08
+    /// How far a finger that was lost can have gone meanwhile, in millimeters.
+    static let blinkDistance = 20.0
     static let tapMovement = 2.5
     static let pressMovement = 6.0
     /// A tap that takes longer than this is a long one.
@@ -74,6 +80,8 @@ struct EdgeRecognizer {
         /// A finger is in an area, and it isn't clear yet what it's doing.
         case watching(Touch)
         case sliding(Slide)
+        /// The trackpad lost the finger of a slide, which goes on if it's back soon.
+        case lost(Slide, since: TimeInterval)
         /// The slide stopped because the finger left the area, but it's still on the trackpad.
         case stopped
         /// Whatever this is, it's not for us until all fingers are off.
@@ -95,15 +103,21 @@ struct EdgeRecognizer {
     private var emptied = -TimeInterval.infinity
 
     /// When `tick` has to be called, if nothing else happens before then.
-    var deadline: TimeInterval? { [sequence?.deadline, menuTime].compactMap { $0 }.min() }
-    var isSliding: Bool { if case .sliding = phase { return true } else { return false } }
+    var deadline: TimeInterval? { [sequence?.deadline, menuTime, lostTime].compactMap { $0 }.min() }
+    var isSliding: Bool {
+        switch phase {
+        case .sliding, .lost: return true
+        default: return false
+        }
+    }
+    private var lostTime: TimeInterval? { if case .lost(_, let since) = phase { return since + Self.blink } else { return nil } }
 
     /// Whether the pointer should stay where it is: during a slide, and also while it isn't clear yet
     /// whether this is one, so the pointer doesn't make a small jump first. After a slide that stopped
     /// it waits for the finger to lift.
     func holdsPointer(_ time: TimeInterval) -> Bool {
         switch phase {
-        case .sliding, .stopped: return true
+        case .sliding, .lost, .stopped: return true
         case .watching(let touch): return touch.area.slide.kind != .none && time - touch.began <= Self.slideStartTime
         case .idle, .ignoring: return false
         }
@@ -112,7 +126,7 @@ struct EdgeRecognizer {
     /// The fingers on the trackpad now. `busy`: a key was pressed a moment ago, or the mouse button is
     /// down because something is being dragged. A finger that lands then is left alone.
     mutating func update(_ contacts: [Contact], pad: CGSize, settings: EdgeSettings, time: TimeInterval, busy: Bool) -> [Output] {
-        step(contacts, pad, settings, time, busy) + tick(time)
+        endLost(time) + step(contacts, pad, settings, time, busy) + tick(time)
     }
 
     private mutating func step(_ contacts: [Contact], _ pad: CGSize, _ settings: EdgeSettings, _ time: TimeInterval, _ busy: Bool) -> [Output] {
@@ -159,9 +173,11 @@ struct EdgeRecognizer {
 
         case .sliding(var slide):
             guard let finger = contacts.first(where: { $0.id == slide.id }) else {
-                phase = contacts.isEmpty ? .idle : .ignoring
-                emptied = time
-                return [.slideEnded]
+                if contacts.isEmpty {
+                    phase = .lost(slide, since: time)
+                    return []
+                }
+                return find(slide, contacts, time)
             }
             let distance = slide.edge.isHorizontal ? finger.at.x - slide.last.x : finger.at.y - slide.last.y
             slide.last = finger.at
@@ -177,6 +193,8 @@ struct EdgeRecognizer {
             phase = .sliding(slide)
             return outputs
 
+        case .lost(let slide, _): return contacts.isEmpty ? [] : find(slide, contacts, time)
+
         case .ignoring, .stopped:
             if contacts.isEmpty {
                 phase = .idle
@@ -184,6 +202,29 @@ struct EdgeRecognizer {
             }
             return []
         }
+    }
+
+    /// The finger of a slide can come back with another number.
+    private mutating func find(_ slide: Slide, _ contacts: [Contact], _ time: TimeInterval) -> [Output] {
+        func distance(_ contact: Contact) -> Double { hypot(contact.at.x - slide.last.x, contact.at.y - slide.last.y) }
+        guard let nearest = contacts.min(by: { distance($0) < distance($1) }), distance(nearest) < Self.blinkDistance else {
+            phase = .ignoring
+            emptied = time
+            return [.slideEnded]
+        }
+        var slide = slide
+        slide.id = nearest.id
+        slide.last = nearest.at
+        phase = .sliding(slide)
+        return []
+    }
+
+    /// The finger of a slide didn't come back, so it was lifted.
+    private mutating func endLost(_ time: TimeInterval) -> [Output] {
+        guard case .lost(_, let since) = phase, time >= since + Self.blink else { return [] }
+        phase = .idle
+        emptied = since
+        return [.slideEnded]
     }
 
     private mutating func begin(_ touch: Touch, _ edge: Edge) -> [Output] {
@@ -211,7 +252,7 @@ struct EdgeRecognizer {
         switch phase {
         case .idle: return (isForTap, [])
         case .ignoring, .stopped: return (false, [])
-        case .sliding: return (true, [])
+        case .sliding, .lost: return (true, [])
         case .watching(var touch):
             if isForTap { return (true, []) }
             let hasMenu = touch.area.slide.kind.opensPopup
@@ -272,6 +313,8 @@ struct EdgeRecognizer {
 
     /// Opens a menu after holding, and ends a pattern when the next tap doesn't come.
     mutating func tick(_ time: TimeInterval) -> [Output] {
+        let ended = endLost(time)
+        if !ended.isEmpty { return ended }
         if let menuTime, time >= menuTime, case .watching(let touch) = phase, case .edge(let edge, _) = touch.place { return begin(touch, edge) }
         guard let sequence, time >= sequence.deadline else { return [] }
         if case .watching(let touch) = phase {
