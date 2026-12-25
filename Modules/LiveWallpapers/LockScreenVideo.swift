@@ -107,7 +107,13 @@ final class LockScreenVideo {
 
     /// The file with the chosen wallpapers, with the video on every desktop and so on the lock screen.
     static func choosing(in store: Data?) throws -> Data {
-        var all = try store.map { try PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] ?? [:] } ?? [:]
+        var all: [String: Any] = [:]
+        if let store {
+            guard let read = try PropertyListSerialization.propertyList(from: store, format: nil) as? [String: Any] else {
+                throw WallpaperError.unknownCatalog
+            }
+            all = read
+        }
         let video: [String: Any] = [
             "Provider": "com.apple.wallpaper.choice.aerials",
             "Files": [Any](),

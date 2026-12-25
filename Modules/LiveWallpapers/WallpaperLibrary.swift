@@ -152,12 +152,17 @@ final class WallpaperLibrary: ObservableObject {
         if place != .lockScreen { prepareCopies() }
     }
 
+    private var missingCopy: WallpaperItem? {
+        items.first { $0.isVideo && $0.desktopRate != nil && !FileManager.default.fileExists(atPath: lightCopy(of: $0).path) }
+    }
+
     /// Makes the copies that are missing. A copy with fewer frames saves more than skipping frames
     /// while playing: the video chip has less to decode.
     private func prepareCopies() {
-        guard preparing == nil else { return }
+        guard preparing == nil, let first = missingCopy else { return }
+        preparing = (first.id, 0)
         Task {
-            while let item = items.first(where: { $0.isVideo && $0.desktopRate != nil && !FileManager.default.fileExists(atPath: lightCopy(of: $0).path) }) {
+            while let item = missingCopy {
                 preparing = (item.id, 0)
                 let output = lightCopy(of: item), new = folder(of: item.id).appendingPathComponent("new.mov")
                 do {
