@@ -3,7 +3,7 @@ name: Build MacMod's
 on:
   push:
     # A change to only a plug-in in Modules is published by modules.yml, without a new MacMod's.
-    paths-ignore: ['Modules/**', '.probe/**', '.github/workflows/**']
+    paths-ignore: ['Modules/**', '.probe/**', '.github/workflows/**', 'Sources/**', '*.md']
   pull_request:
   workflow_dispatch:
 
