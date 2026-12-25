@@ -56,7 +56,7 @@ struct AreaSettings: View {
     }
 
     private func media(_ edge: Edge) -> some View {
-        Menu("Media Controls") {
+        Menu("Set Up Media Controls") {
             Button("Previous and next song at the ends") { useMedia(edge, false) }
             Button("Skip 10 seconds at the ends") { useMedia(edge, true) }
         }
@@ -92,8 +92,8 @@ private struct SlideSettings: View {
         if slide.kind == .logins { LoginSettings(store: store, options: $logins) }
         if slide.kind != .none {
             Picker(slide.kind.upLabel, selection: $slide.reversed) {
-                Text(edge.isHorizontal ? "Slide right" : "Slide up").tag(false)
-                Text(edge.isHorizontal ? "Slide left" : "Slide down").tag(true)
+                Text(edge.isHorizontal ? "Slide right" : slide.kind.goesDown ? "Slide down" : "Slide up").tag(false)
+                Text(edge.isHorizontal ? "Slide left" : slide.kind.goesDown ? "Slide up" : "Slide down").tag(true)
             }
             .pickerStyle(.segmented)
             LabeledContent("Speed") {
@@ -107,6 +107,9 @@ private struct SlideSettings: View {
             KeyRow(title: "Keys for down", key: $slide.downKey)
         }
         if slide.kind == .script { ScriptRow(script: $slide.script, isSlide: true) }
+        if slide.kind == .logins {
+            SectionNote("Click in a username or password field, slide to a login and let go to fill it in, or move your finger out of the edge to cancel. You can add up to \(LoginStore.max). The passwords are encrypted, need Touch ID or your Mac's password, and never go through the clipboard.")
+        }
         if slide.kind == .clipboard {
             SectionNote("Slide, or hold your finger still or pressed down, to go through the last \(ClipHistory.max) things you copied. Let go to paste the one that's selected, or move your finger out of the edge to cancel. They're only kept in memory, and what password managers mark as private is skipped. macOS may ask once if MacMod's can read the clipboard.")
         }

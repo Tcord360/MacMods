@@ -80,13 +80,13 @@ final class ActionRunner {
             }
             slide = .popup(position: 0, hasStrayed: false)
             hud.hide()
-            list.show(clips.clips.map(\.item), chosen: 0)
+            list.show(clips.clips.map(\.item), goesUp: true)
             click(sliding: true)
         case .logins:
             guard !logins.logins.isEmpty else { return show(action.kind.symbol, "Add your logins in Settings first") }
             slide = .popup(position: 0, hasStrayed: false)
             hud.hide()
-            list.show(logins.logins.map(\.item), chosen: 0)
+            list.show(logins.logins.map(\.item), goesUp: false)
             click(sliding: true)
         case .volume: beginLevel(VolumeLevel(), .soundUp, .soundDown)
         case .brightness: beginLevel(DisplayLevel(), .brightnessUp, .brightnessDown)

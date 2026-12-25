@@ -106,7 +106,7 @@ final class LoginStore: ObservableObject {
         self.keys = keys
         saved = (try? JSONDecoder().decode(Saved.self, from: Data(contentsOf: file))) ?? Saved()
         // Nobody else gets the few minutes in which it doesn't ask again.
-        let lock: (Notification) -> Void = { _ in keys.lock() }
+        let lock: @Sendable (Notification) -> Void = { _ in keys.lock() }
         observers = [
             DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main, using: lock),
             NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main, using: lock),

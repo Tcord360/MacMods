@@ -1,5 +1,5 @@
-// A popup with a list to slide through: what you copied, or your logins. The first one is at the
-// bottom, so sliding up goes up in the list.
+// A popup with a list to slide through: what you copied, with the newest at the bottom, or your
+// logins in their own order.
 
 import AppKit
 import SwiftUI
@@ -16,6 +16,7 @@ struct ListItem: Identifiable {
 final class ListPanel {
     fileprivate final class Model: ObservableObject {
         @Published var items: [ListItem] = []
+        @Published var goesUp = false
         /// Nil while the finger is out of the area.
         @Published var chosen: Int?
     }
@@ -23,9 +24,11 @@ final class ListPanel {
     private let model = Model()
     private var panel: EdgePanel?
 
-    func show(_ items: [ListItem], chosen: Int) {
+    /// `goesUp`: the first one is at the bottom.
+    func show(_ items: [ListItem], goesUp: Bool) {
         model.items = items
-        model.chosen = chosen
+        model.goesUp = goesUp
+        model.chosen = 0
         let panel = panel ?? EdgePanel(ListPanelView(model: model))
         self.panel = panel
         panel.showAtBottom()
@@ -38,17 +41,19 @@ final class ListPanel {
 private struct ListPanelView: View {
     @ObservedObject var model: ListPanel.Model
 
-    var body: some View { ListPopup(items: model.items, chosen: model.chosen) }
+    var body: some View { ListPopup(items: model.items, goesUp: model.goesUp, chosen: model.chosen) }
 }
 
 /// The popup itself, which Settings shows as well.
 struct ListPopup: View {
     let items: [ListItem]
+    let goesUp: Bool
     let chosen: Int?
 
     var body: some View {
+        let rows = Array(items.enumerated())
         VStack(spacing: 2) {
-            ForEach(Array(items.enumerated().reversed()), id: \.element.id) { index, item in
+            ForEach(goesUp ? rows.reversed() : rows, id: \.element.id) { index, item in
                 let isChosen = chosen == index
                 HStack(spacing: 9) {
                     Group {
@@ -59,10 +64,14 @@ struct ListPopup: View {
                         }
                     }
                     .frame(width: 26, height: 22)
-                    Text(item.title).font(.callout).lineLimit(1).truncationMode(.tail).layoutPriority(1)
+                    Text(item.title).font(.callout).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                     if !item.detail.isEmpty {
                         Text(item.detail).font(.caption).lineLimit(1).truncationMode(.middle).opacity(0.75)
+                            // A long name makes room for it, because it tells two accounts apart.
+                            .frame(maxWidth: 160, alignment: .trailing)
+                            .fixedSize(horizontal: item.detail.count < 24, vertical: false)
+                            .layoutPriority(1)
                     }
                 }
                 .padding(.horizontal, 9)

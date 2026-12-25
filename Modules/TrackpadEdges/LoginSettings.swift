@@ -16,11 +16,11 @@ struct LoginSettings: View {
             if store.logins.isEmpty {
                 Text("Add a login to see the popup").foregroundStyle(.secondary).frame(height: 60)
             } else {
-                ListPopup(items: store.logins.map(\.item), chosen: 0)
+                ListPopup(items: store.logins.map(\.item), goesUp: false, chosen: 0)
             }
         }
         .popupPreview()
-        .help("This is the popup at the bottom of the screen. The first login is the closest one.")
+        .help("This is the popup at the bottom of the screen.")
 
         VStack(alignment: .leading, spacing: 8) {
             ReorderList(items: store.logins, selected: nil, name: \.name) { id in
@@ -37,9 +37,9 @@ struct LoginSettings: View {
             HStack {
                 Button("Add Login…") { editing = EditedLogin() }
                 Button("Import from Apple Passwords…", action: choose)
-                    .help("In the Passwords app: select a login, and choose File › Export Selected Password to File")
             }
             .disabled(store.logins.count >= LoginStore.max)
+            SectionNote("Other apps can't read Apple Passwords, but it can export a login: select it there, choose File › Export Selected Password to File, and import that file here.")
             if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout) }
         }
         .sheet(item: $editing) { LoginEditor(store: store, draft: $0) }
@@ -53,11 +53,10 @@ struct LoginSettings: View {
         Toggle("Press Return after the password", isOn: $options.pressesReturn)
         Toggle("Also in apps that don't say where you're typing", isOn: $options.fillsUnknown)
         if options.fillsUnknown {
-            Label("There it types your name, Tab and your password without checking, so make sure you're in the name field.", systemImage: "exclamationmark.triangle")
+            Label("There it types your username, Tab and your password without checking, so click in the username field first.", systemImage: "exclamationmark.triangle")
                 .font(.callout)
                 .foregroundStyle(.orange)
         }
-        SectionNote("Click in a name or password field, slide to a login and let go to fill it in. Moving your finger out of the edge cancels. Apple Passwords doesn't let other apps read your logins, but it can export one to a file: select it and choose File › Export Selected Password to File, then import that here. You can add up to \(LoginStore.max). The passwords are encrypted with a key in this Mac's Secure Enclave that needs Touch ID or your Mac's password, and never go through the clipboard.")
     }
 
     private func attempt(_ what: () throws -> Void) {
@@ -106,6 +105,7 @@ struct LoginEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Text(draft.login == nil ? "Add a Login" : "Change Login").font(.headline)
             Form {
                 TextField("Name", text: $draft.name, prompt: Text("Steam"))
                 TextField("Username or email", text: $draft.username)
@@ -170,7 +170,7 @@ struct LoginImporter: View {
                         Toggle(isOn: Binding { chosen.contains(login.id) } set: { if $0 { chosen.insert(login.id) } else { chosen.remove(login.id) } }) {
                             HStack {
                                 Text(login.name).lineLimit(1)
-                                Text(login.username).foregroundStyle(.secondary).lineLimit(1)
+                                Text(login.username).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
                         }
                         .disabled(chosen.count >= room && !chosen.contains(login.id))
@@ -179,10 +179,10 @@ struct LoginImporter: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
             }
-            .frame(height: min(260, Double(file.logins.count) * 24 + 20))
+            .frame(height: min(260, Double(file.logins.count) * 22 + 14))
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
             Toggle("Delete “\(file.url.lastPathComponent)” afterwards", isOn: $deletes)
-            SectionNote("Anyone who opens that file can read the passwords in it, so it's best to delete it. Your logins stay in Apple Passwords.")
+            SectionNote("Anyone who opens that file can read the passwords in it, so it's best to delete it. Your logins stay in Apple Passwords.").fixedSize(horizontal: false, vertical: true)
             if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout) }
             HStack {
                 Spacer()

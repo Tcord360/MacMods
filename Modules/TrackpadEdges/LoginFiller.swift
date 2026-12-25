@@ -42,7 +42,7 @@ enum LoginFiller {
         let isUnknown = field == .unknown
         switch field {
         case .password: break
-        case .other: return "Click in a name or password field first"
+        case .other: return "Click in a username or password field first"
         case .unknown where !options.fillsUnknown: return "This app doesn't say where you're typing. You can allow it in Settings"
         case .text, .unknown:
             guard !login.username.isEmpty else { return "Click in the password field first" }
@@ -55,7 +55,7 @@ enum LoginFiller {
                 await wait(0.08)
                 if focused(in: app) == .password { break }
             }
-            if !isUnknown, focused(in: app) != .password { return "Your name is filled in. Slide again in the password field" }
+            if !isUnknown, focused(in: app) != .password { return "Your username is filled in. Slide again in the password field" }
         }
 
         let before = element(in: app)

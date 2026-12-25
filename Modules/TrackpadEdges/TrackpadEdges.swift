@@ -63,8 +63,8 @@ final class TrackpadEdges: ObservableObject {
 
     let logins: LoginStore
 
-    init(logins: LoginStore = .shared) {
-        self.logins = logins
+    init(logins: LoginStore? = nil) {
+        self.logins = logins ?? .shared
         let loaded = EdgeSettings.load()
         settings = loaded
         live = OSAllocatedUnfairLock(initialState: Live(settings: loaded))

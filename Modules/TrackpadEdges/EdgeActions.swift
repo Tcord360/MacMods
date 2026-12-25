@@ -88,6 +88,9 @@ enum SlideKind: String, Codable, CaseIterable, Identifiable {
     /// when the finger lets go.
     var opensPopup: Bool { self == .menu || self == .clipboard || self == .logins }
 
+    /// On the sides, down is the direction that goes ahead, because its list runs down.
+    var goesDown: Bool { self == .logins }
+
     /// Millimeters for one step, for the actions that go in steps.
     var step: Double? {
         switch self {

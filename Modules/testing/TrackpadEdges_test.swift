@@ -230,6 +230,12 @@ MainActor.assumeIsolated {
     player.tap(CGPoint(x: 20, y: 3)); player.tap(CGPoint(x: 100, y: 3))
     Test.check("skip at the ends", player.take().fired == [.skipBack, .skipAhead])
 
+    player.settings[.edge(.left, 0)].slide = SlideAction(kind: .logins)
+    player.wait(1)
+    player.slide(CGPoint(x: 3, y: 30), CGPoint(x: 3, y: 50))
+    out = player.take()
+    Test.check("the logins go down when you slide down", out.began == [.logins] && out.distance > 10, "\(out.distance)")
+    player.settings[.edge(.left, 0)].slide = SlideAction(kind: .volume)
     player.settings.stopsOutside = true
     player.wait(1)
     player.touch([CGPoint(x: 3, y: 30)])
