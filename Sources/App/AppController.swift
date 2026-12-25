@@ -50,6 +50,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
             return (m.build, m.version)
         }
 
+        SelectionColors.shared.apply()
         setUpMainMenu()
         updateStatusItem()
         quitOldStandaloneApps()

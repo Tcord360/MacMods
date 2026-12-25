@@ -14,7 +14,7 @@ while IFS= read -r -d '' f; do SOURCES+=("$f"); done < <(find Sources -name '*.s
 ditto "build/MacMod's.app" "$APP"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.tcord360.macmods.test" "$APP/Contents/Info.plist"
 
-for TEST in ReleaseNotes Dropdown; do
+for TEST in ReleaseNotes SelectionColor Dropdown; do
   echo "==> $TEST"
   cp "Tests/${TEST}_test.swift" build/testing/src/main.swift   # top-level code has to be in main.swift
   xcrun -sdk macosx swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name MacModsTest \

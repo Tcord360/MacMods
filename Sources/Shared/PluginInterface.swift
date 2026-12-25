@@ -83,3 +83,47 @@ enum ModMenu {
         return i
     }
 }
+
+/// The color of what's selected, chosen in Settings › General for all of MacMod's.
+///
+/// MacMod's sets its own accent color to the closest one macOS has, so `Color.accentColor`, buttons,
+/// switches and menus follow by themselves. A tool that draws a selection itself can use the exact
+/// color from here. Read it when drawing: it can change at any time.
+enum ModColor {
+    /// In MacMod's own settings: "mac" (or nothing) for the Mac's accent color, the name of a
+    /// ready-made one, or your own as #RRGGBB.
+    static let key = "selectionColor"
+    static let mac = "mac"
+
+    static let ready: [(name: String, color: NSColor)] = [
+        ("red", .systemRed), ("orange", .systemOrange), ("yellow", .systemYellow), ("green", .systemGreen),
+        ("teal", .systemTeal), ("blue", .systemBlue), ("indigo", .systemIndigo), ("purple", .systemPurple),
+        ("pink", .systemPink), ("gray", .systemGray), ("white", .white),
+    ]
+
+    static var selection: NSColor {
+        color(UserDefaults.standard.string(forKey: key) ?? mac) ?? .controlAccentColor
+    }
+
+    /// Nil for the Mac's accent color, and for anything unknown.
+    static func color(_ name: String) -> NSColor? {
+        if let ready = ready.first(where: { $0.name == name }) { return ready.color }
+        guard name.count == 7, name.hasPrefix("#"), let value = UInt32(name.dropFirst(), radix: 16) else { return nil }
+        func part(_ shift: UInt32) -> CGFloat { CGFloat((value >> shift) & 255) / 255 }
+        return NSColor(srgbRed: part(16), green: part(8), blue: part(0), alpha: 1)
+    }
+
+    /// White or black, whichever can be read on this color. White as long as it has a contrast of 3 to 1.
+    static func readable(on color: NSColor) -> NSColor {
+        luminance(color) <= 0.3 ? .white : .black
+    }
+
+    static func luminance(_ color: NSColor) -> Double {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return 0 }
+        func linear(_ part: CGFloat) -> Double {
+            let part = Double(part)
+            return part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+    }
+}
