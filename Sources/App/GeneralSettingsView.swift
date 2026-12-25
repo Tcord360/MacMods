@@ -57,10 +57,6 @@ struct GeneralSettingsView: View {
                 Text("General")
             }
 
-            Section("Selection Color") {
-                SelectionColorRow()
-            }
-
             Section {
                 DropdownEditor(app: app)
             } header: {

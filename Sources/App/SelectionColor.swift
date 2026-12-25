@@ -1,4 +1,4 @@
-// Settings › General › Selection Color: the color of what's selected in all of MacMod's.
+// The color of what's selected in all of MacMod's. It's chosen on the page of the Mac Colors tool.
 //
 // macOS lets every app have its own accent color, but only one of the eight in System Settings. MacMod's
 // takes the closest one, which colors its menu, switches, buttons and the pages of the tools. What
@@ -46,7 +46,7 @@ enum MacAccent: Int, CaseIterable {
 }
 
 @MainActor
-final class SelectionColors: ObservableObject {
+final class SelectionColors: NSObject, ObservableObject {
     static let shared = SelectionColors()
 
     private let defaults: UserDefaults
@@ -63,6 +63,20 @@ final class SelectionColors: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         choice = defaults.string(forKey: ModColor.key) ?? ModColor.mac
+        super.init()
+        // Mac Colors saves the choice there.
+        defaults.addObserver(self, forKeyPath: ModColor.key, options: [], context: nil)
+    }
+
+    nonisolated override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        // Right away on the main thread, where the choice is made, so that MacMod's has its color before Mac Colors goes on.
+        guard Thread.isMainThread else { return DispatchQueue.main.async { MainActor.assumeIsolated { self.read() } } }
+        MainActor.assumeIsolated { read() }
+    }
+
+    private func read() {
+        let saved = defaults.string(forKey: ModColor.key) ?? ModColor.mac
+        if saved != choice { choice = saved }
     }
 
     /// The accent color for what macOS draws. Nil leaves the Mac's own.
@@ -114,21 +128,6 @@ final class SelectionColors: ObservableObject {
         guard let id = Bundle.main.bundleIdentifier else { return nil }
         return defaults.persistentDomain(forName: id)?["AppleAccentColor"] as? Int
     }
-
-    var label: String {
-        if choice == ModColor.mac { return "Your Mac's accent color" }
-        return choice.hasPrefix("#") ? "Your own color" : choice.capitalized
-    }
-
-    func setOwn(_ color: Color) {
-        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
-        // The color panel, while it's open, also reports the ready-made color that was just clicked.
-        if let shown = (ModColor.color(choice) ?? .controlAccentColor).usingColorSpace(.sRGB),
-           abs(shown.redComponent - rgb.redComponent) < 0.015, abs(shown.greenComponent - rgb.greenComponent) < 0.015,
-           abs(shown.blueComponent - rgb.blueComponent) < 0.015 { return }
-        func part(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
-        choice = String(format: "#%02X%02X%02X", part(rgb.redComponent), part(rgb.greenComponent), part(rgb.blueComponent))
-    }
 }
 
 /// Colors a page of MacMod's own.
@@ -158,63 +157,4 @@ private struct ReadableOnSelection: ViewModifier {
 extension View {
     func selectionTint() -> some View { modifier(SelectionTint()) }
     func readableOnSelection() -> some View { modifier(ReadableOnSelection()) }
-}
-
-/// The colors to choose from, as a row of dots.
-struct SelectionColorRow: View {
-    @ObservedObject private var colors = SelectionColors.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Selected items")
-                Spacer()
-                let color = ModColor.color(colors.choice) ?? .controlAccentColor
-                Text(colors.label)
-                    .foregroundStyle(Color(nsColor: ModColor.readable(on: color)))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(Color(nsColor: color), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.12)))
-            }
-            HStack(spacing: 8) {
-                dot(ModColor.mac, "Your Mac's accent color",
-                    AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red], center: .center)),
-                    symbol: "apple.logo")
-                Divider().frame(height: 18)
-                ForEach(ModColor.ready, id: \.name) { ready in
-                    dot(ready.name, ready.name.capitalized, AnyShapeStyle(Color(nsColor: ready.color)))
-                }
-                Divider().frame(height: 18)
-                ColorPicker("Your own color", selection: Binding(
-                    get: { Color(nsColor: ModColor.color(colors.choice) ?? .controlAccentColor) },
-                    set: { colors.setOwn($0) }), supportsOpacity: false)
-                    .labelsHidden()
-                    .help("Your own color")
-            }
-            if !colors.isExact, let accent = colors.accent {
-                Text("macOS draws the menu, and the switches and buttons of the modules. It only has 8 colors for them, so those are \(accent.label), the closest one.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func dot(_ name: String, _ title: String, _ fill: AnyShapeStyle, symbol: String? = nil) -> some View {
-        Button { colors.choice = name } label: {
-            Circle().fill(fill)
-                .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
-                .overlay {
-                    if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(.white) }
-                }
-                .frame(width: 20, height: 20)
-                .padding(3)
-                .overlay { if colors.choice == name { Circle().strokeBorder(.primary, lineWidth: 2) } }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(colors.choice == name ? .isSelected : [])
-    }
 }

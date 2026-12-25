@@ -1,4 +1,4 @@
-// The color of what's selected, set in Settings › General, in the settings and the menu bar dropdown.
+// The color of what's selected, set in Mac Colors, in the settings and the menu bar dropdown.
 
 import AppKit
 import SwiftUI
@@ -22,17 +22,14 @@ MainActor.assumeIsolated {
         let contrast = (max(light, text) + 0.05) / (min(light, text) + 0.05)
         Test.check("text can be read on \(ready.name)", contrast >= 3, String(format: "%.1f to 1", contrast))
     }
-    colors.choice = "red"
-    colors.setOwn(Color(nsColor: .systemRed))
-    Test.check("a ready-made color stays one while the color panel is open", colors.choice == "red", colors.choice)
-    colors.setOwn(Color(.sRGB, red: 0, green: 0.5, blue: 1))
-    Test.check("your own color is saved", UserDefaults.standard.string(forKey: ModColor.key) == "#0080FF", colors.choice)
+    UserDefaults.standard.set("#0080FF", forKey: ModColor.key)
+    Test.check("MacMod's follows a choice made in Mac Colors", colors.choice == "#0080FF", colors.choice)
     colors.choice = ModColor.mac
 
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
     let defaults = UserDefaults.standard
-    for source in ModuleSource.all { defaults.set(source.toolID == "keepawake", forKey: "tool.\(source.toolID).enabled") }
+    for source in ModuleSource.all { defaults.set(["keepawake", "colors"].contains(source.toolID), forKey: "tool.\(source.toolID).enabled") }
     defaults.set(true, forKey: "didWelcome")
     let controller = AppController.shared
     app.finishLaunching()
@@ -51,11 +48,11 @@ MainActor.assumeIsolated {
     }
     pump(1)
     let original = NSColor.controlAccentColor.usingColorSpace(.sRGB)
-    controller.openSettings(tool: nil)
+    controller.openSettings(tool: "colors")
     pump(1.5)
     if let root = app.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) })?.contentView,
        let page = scrollViews(in: root).max(by: { $0.frame.height < $1.frame.height }) {
-        page.documentView?.scroll(NSPoint(x: 0, y: 330))
+        page.documentView?.scroll(NSPoint(x: 0, y: page.documentView!.frame.height - page.contentView.bounds.height))
     }
 
     /// Opens the dropdown with the pointer on a module, takes a picture and closes it.

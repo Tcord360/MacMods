@@ -24,7 +24,7 @@ final class MacColorsTool: NSObject, MacModPlugin {
     func buildMenu(_ menu: NSMenu) {
         colors.followSystemSettings()
         menu.addItem(ModMenu.disabled(colors.statusText))
-        guard ColorKind.allCases.contains(where: { colors.color($0) != nil }) else { return }
+        guard colors.hasOwnColor else { return }
         menu.addItem(.separator())
         menu.addItem(ModMenu.item("Use macOS's Own Colors", target: self, action: #selector(reset)))
     }
@@ -59,7 +59,7 @@ struct MacColorsSettingsView: View {
                             if let rgb = RGB(NSColor(color)) { colors.chooseForAll(rgb, soon: true) }
                         }), supportsOpacity: false)
                     Button("Use macOS's Own") { colors.chooseForAll(nil) }
-                        .disabled(ColorKind.allCases.allSatisfy { colors.color($0) == nil })
+                        .disabled(!colors.hasOwnColor)
                 }
             } footer: {
                 SectionNote("The colors stay when MacMod's isn't open. Turn this tool off to get back the ones you had before.")
@@ -97,6 +97,27 @@ struct MacColorsSettingsView: View {
             } footer: {
                 SectionNote("Any color works. macOS makes it lighter, or darker in dark mode, so you can still read the text. Some apps use their own color.")
             }
+
+            Section {
+                HStack {
+                    Text("MacMod's")
+                    Spacer()
+                    macModsSample
+                }
+                HStack(spacing: 2) {
+                    dot("Your Mac's accent color", Self.rainbow, symbol: "apple.logo", isChosen: colors.macMods == ModColor.mac) {
+                        colors.chooseForMacMods(ModColor.mac)
+                    }
+                    ForEach(ModColor.ready, id: \.name) { ready in
+                        dot(ready.name.capitalized, AnyShapeStyle(Color(nsColor: ready.color)), isChosen: colors.macMods == ready.name) {
+                            colors.chooseForMacMods(ready.name)
+                        }
+                    }
+                    ownForMacMods
+                }
+            } footer: {
+                SectionNote("What's selected in MacMod's itself. macOS draws the menu, switches and buttons and only has 8 colors for those, so they get the closest one.")
+            }
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 500)
@@ -114,7 +135,29 @@ struct MacColorsSettingsView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
+    // MARK: MacMod's own color
+
+    private var macModsColor: NSColor { ModColor.color(colors.macMods) ?? .controlAccentColor }
+
+    private var macModsSample: some View {
+        Text(colors.macMods == ModColor.mac ? "Your Mac's accent color" : colors.macMods.hasPrefix("#") ? "Your own color" : colors.macMods.capitalized)
+            .foregroundStyle(Color(nsColor: ModColor.readable(on: macModsColor)))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(Color(nsColor: macModsColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+    }
+
+    private var ownForMacMods: some View {
+        ownPicker(Binding(get: { Color(nsColor: macModsColor) }, set: { color in
+            guard let rgb = RGB(NSColor(color)), RGB(macModsColor)?.isClose(to: rgb) != true else { return }
+            colors.chooseForMacMods(rgb.hex)
+        }))
+    }
+
     // MARK: Parts
+
+    private static let rainbow = AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red], center: .center))
 
     private func header(_ kind: ColorKind) -> some View {
         HStack {
@@ -156,21 +199,24 @@ struct MacColorsSettingsView: View {
     }
 
     private func own(_ kind: ColorKind) -> some View {
-        ColorPicker("Your own color", selection: Binding(
+        ownPicker(Binding(
             get: { Color(nsColor: colors.color(kind)?.nsColor ?? .controlAccentColor) },
             set: { color in
                 // The color panel, while it's open, also reports the ready-made color that was just clicked.
                 guard let rgb = RGB(NSColor(color)), colors.color(kind)?.isClose(to: rgb) != true else { return }
                 colors.choose(rgb, for: kind, soon: true)
-            }), supportsOpacity: false)
+            }))
+    }
+
+    private func ownPicker(_ color: Binding<Color>) -> some View {
+        ColorPicker("Your own color", selection: color, supportsOpacity: false)
             .labelsHidden()
             .help("Your own color")
             .padding(.leading, 6)
     }
 
     private func macDot(_ kind: ColorKind) -> some View {
-        dot("macOS's own", AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red], center: .center)),
-            symbol: "apple.logo", isChosen: colors.color(kind) == nil) { colors.choose(nil, for: kind) }
+        dot("macOS's own", Self.rainbow, symbol: "apple.logo", isChosen: colors.color(kind) == nil) { colors.choose(nil, for: kind) }
     }
 
     private func dot(_ kind: ColorKind, _ name: String, _ color: RGB, isChosen: Bool) -> some View {

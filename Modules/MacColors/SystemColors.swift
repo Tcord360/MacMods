@@ -127,13 +127,15 @@ struct Accent: Equatable, Identifiable {
 
     static var all: [Accent] { standard + hardware }
 
-    /// The closest one to a color. How light it is counts for less than its hue.
+    /// The closest one to a color. Its hue counts the most, then how colorful it is.
     static func closest(to color: RGB, in accents: [Accent] = all) -> Accent {
         let lab = color.lab
-        if hypot(lab.a, lab.b) < 0.03 { return standard.last! }
+        let chroma = hypot(lab.a, lab.b)
+        if chroma < 0.03 { return standard.last! }
         func distance(_ accent: Accent) -> Double {
             let other = accent.rgb.lab
-            return pow((lab.l - other.l) / 2, 2) + pow(lab.a - other.a, 2) + pow(lab.b - other.b, 2)
+            let hue = 2 * sin((atan2(lab.b, lab.a) - atan2(other.b, other.a)) / 2)
+            return pow(0.3 * (lab.l - other.l), 2) + pow(0.6 * (chroma - hypot(other.a, other.b)), 2) + pow(0.15 * hue, 2)
         }
         return accents.min { distance($0) < distance($1) }!
     }

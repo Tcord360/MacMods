@@ -12,6 +12,8 @@ final class MacColors: ObservableObject {
 
     /// "mac" or #RRGGBB.
     @Published private(set) var choices: [ColorKind: String] = [:]
+    /// The color of what's selected in MacMod's itself, as ModColor saves it.
+    @Published private(set) var macMods: String
     private(set) var isRunning = false
 
     private let store: UserDefaults
@@ -21,6 +23,7 @@ final class MacColors: ObservableObject {
 
     init(store: UserDefaults = UserDefaults(suiteName: "com.tcord360.macmods.colors") ?? .standard) {
         self.store = store
+        macMods = UserDefaults.standard.string(forKey: ModColor.key) ?? ModColor.mac
         for kind in ColorKind.allCases {
             let saved = store.string(forKey: kind.rawValue) ?? Self.mac
             choices[kind] = RGB(saved) == nil ? Self.mac : saved
@@ -49,7 +52,19 @@ final class MacColors: ObservableObject {
 
     func chooseForAll(_ color: RGB?, soon: Bool = false) {
         for kind in ColorKind.allCases { choose(color, for: kind, soon: soon) }
+        chooseForMacMods(color?.hex ?? ModColor.mac)
     }
+
+    /// MacMod's follows the saved choice by itself.
+    func chooseForMacMods(_ choice: String) {
+        guard choice != macMods else { return }
+        macMods = choice
+        UserDefaults.standard.set(choice, forKey: ModColor.key)
+        // MacMod's tells all apps to look at their color again.
+        if needsSettling { update(.accent) }
+    }
+
+    var hasOwnColor: Bool { macMods != ModColor.mac || ColorKind.allCases.contains { color($0) != nil } }
 
     var statusText: String {
         let own = ColorKind.allCases.filter { color($0) != nil && isAvailable($0) }.count
@@ -152,8 +167,16 @@ final class MacColors: ObservableObject {
     }
 
     private func announce(_ kind: ColorKind) {
-        if kind == .folder { SystemColors.redrawFolders() } else { SystemColors.tellApps() }
+        switch kind {
+        case .accent: SystemColors.tellApps()
+        case .folder: SystemColors.redrawFolders()
+        case .highlight: if needsSettling { update(.accent) } else { SystemColors.tellApps() }
+        }
     }
+
+    /// Whether open apps would go back to blue if they looked at their accent color now, because it's
+    /// one that they can only show after reopening.
+    private var needsSettling: Bool { isRunning && waiting[.accent] == nil && accent?.isStandard == false }
 
     private func forget(_ kind: ColorKind) {
         for key in [originalKey(kind), writtenKey(kind), appliedKey(kind)] { store.removeObject(forKey: key) }

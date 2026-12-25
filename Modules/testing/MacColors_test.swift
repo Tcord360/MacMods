@@ -14,6 +14,17 @@ if CommandLine.arguments[1] == "colors" {
     if CommandLine.arguments.contains("dark") { NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance { print(colorsNow()) } } else { print(colorsNow()) }
     exit(0)
 }
+if CommandLine.arguments[1] == "folder" {
+    let icon = NSWorkspace.shared.icon(forFile: CommandLine.arguments[2])
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                  isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    icon.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+    NSGraphicsContext.current?.flushGraphics()
+    let middle = RGB(bitmap.colorAt(x: 32, y: 40)!)!
+    print(middle.blue > middle.green + 0.3 && middle.red > middle.green ? "purple" : middle.hex)
+    exit(0)
+}
 if CommandLine.arguments[1] == "watch" {
     NSApplication.shared.setActivationPolicy(.accessory)
     let file = CommandLine.arguments[2]
@@ -39,7 +50,7 @@ MainActor.assumeIsolated {
 
     // Every built-in accent color is its own closest, and own colors go to one that looks like it.
     Test.check("each accent color is itself", Accent.all.allSatisfy { Accent.closest(to: $0.rgb) == $0 })
-    for (hex, name) in [("#30B0C7", "Teal"), ("#FFFFFF", "Graphite"), ("#000000", "Graphite"), ("#5D4037", "Rust"), ("#0A84FF", "Blue"), ("#800020", "Crimson")] {
+    for (hex, name) in [("#30B0C7", "Teal"), ("#FFFFFF", "Graphite"), ("#000000", "Graphite"), ("#5D4037", "Rust"), ("#00C7BE", "Teal"), ("#001F5B", "Navy"), ("#0A84FF", "Blue"), ("#800020", "Crimson")] {
         let accent = Accent.closest(to: RGB(hex)!)
         Test.check("\(hex) becomes \(name)", accent.name == name, accent.name)
     }
@@ -73,6 +84,14 @@ MainActor.assumeIsolated {
     Test.check("the open one keeps its color", !open().hasPrefix("#007AFF"), open())
     Test.check("rust stays chosen", tool.colors.accent?.name == "Rust")
 
+    // Choices that tell all apps to look at their colors again don't turn the open ones blue.
+    tool.colors.choose(RGB("#FFE066"), for: .highlight)
+    _ = Test.wait(upTo: 5) { open().hasSuffix("#FFF6D1") }
+    tool.colors.chooseForMacMods("#0080FF")
+    Test.wait(3)
+    Test.check("another highlight color leaves the accent color alone", open() == "#E0383E #FFF6D1" && opened() == "#BD542D #FFF6D1", "\(open()), \(opened())")
+    Test.check("MacMod's own color is saved for MacMod's", UserDefaults.standard.string(forKey: ModColor.key) == "#0080FF" && ModColor.selection == ModColor.color("#0080FF"))
+
     if tool.colors.isAvailable(.folder) {
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("MacColorsTest")
         for name in ["One", "Two", "Three"] {
@@ -81,7 +100,10 @@ MainActor.assumeIsolated {
         NSWorkspace.shared.open(folder)
         Test.wait(3)
         tool.colors.choose(RGB("#7A3FF2"), for: .folder)
-        Test.wait(3)
+        var seen = ""
+        let drawn = Test.wait(upTo: 20) { seen = Test.run(me, ["folder", folder.path]); return seen == "purple" }
+        Test.check("a folder is drawn in it", drawn, seen)
+        Test.wait(6)
         Test.check("macOS has the folder color", GlobalSettings.read(ColorKind.folder.keys)["AppleIconAppearanceTintColor"] as? String == "Other",
                    "\(GlobalSettings.read(ColorKind.folder.keys))")
         Test.screenshot("maccolors-folders")
@@ -119,6 +141,7 @@ MainActor.assumeIsolated {
     SystemColors.tellApps()
     SystemColors.redrawFolders()
     UserDefaults().removePersistentDomain(forName: suite)
+    UserDefaults.standard.removeObject(forKey: ModColor.key)
     watcher.terminate()
     Test.finish()
 }

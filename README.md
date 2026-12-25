@@ -36,8 +36,6 @@ The wrench icon in the menu bar has a submenu per tool, with its quick actions, 
 
 **Settings › General › Menu Bar Dropdown** sets what the dropdown shows: drag modules into the order you want, and switch off the ones you don't want to see there. **Add Group** makes a submenu with a name of your choice; drag modules into it. A hidden module keeps running; to stop one, turn it off in Settings › Modules.
 
-**Settings › General › Selection Color** sets the color of what's selected: a ready-made one, your own, or your Mac's accent color. macOS draws the menu, switches and buttons, and only has 8 colors for them, so another color gives those the closest one. A module reads the exact color from `ModColor` in `Sources/Shared/PluginInterface.swift`.
-
 Hid the menu bar icon? Open MacMod's again from Applications or Spotlight to get Settings back.
 
 ### Trackpad Edges
@@ -62,7 +60,8 @@ The lock screen works differently, because apps can't draw there. On macOS 27, M
 
 Highlighted text and, on macOS 26 and later, folders can have any color. The accent color can't: apps have those colors built in. Besides the 8 in System Settings there are 9 that came with colored iMacs and the MacBook Neo, which any Mac can show (3 of them need macOS 26.3.1), and your own color becomes the closest one. Apps that are open show those 9 after you reopen them, and the closest of the 8 until then.
 
-The colors are macOS's own settings, so they stay when MacMod's quits. Turning the tool off brings back the ones from before, and a color you change in System Settings wins. MacMod's own **Selection Color** follows the accent color, unless you chose another one there.
+The colors are macOS's own settings, so they stay when MacMod's quits. Turning the tool off brings back the ones from before, and a color you change in System Settings wins. 
+**MacMod's** on the same page is the color of what's selected in MacMod's itself: your Mac's accent color, a ready-made one or your own. macOS draws the menu, switches and buttons, and only has 8 colors for them, so another color gives those the closest one. It also stays when the tool is off. A module reads the exact color from `ModColor` in `Sources/Shared/PluginInterface.swift`.
 
 Apple doesn't document the settings for the 9 extra accent colors, nor how folders are redrawn (`SLSIconAppearanceConfiguration`), so a macOS update can end them.
 

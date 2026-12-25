@@ -13,4 +13,4 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: bash .probe/run.sh
+      - run: bash .probe/run.sh ${{ matrix.os == 'macos-26' && 'app' || '' }}
