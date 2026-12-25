@@ -717,6 +717,19 @@ MainActor.assumeIsolated {
     Test.check("with it, it does its action", chosen() == "circle")
     edges.recordsShape = true
     Test.key(58, .maskAlternate, down: true)
+    CGWarpMouseCursorPosition(still)
+    Test.wait(0.5)
+    for point in drawing(.zigzag).prefix(30) { finger(point) }
+    mouse(.mouseMoved, at: CGPoint(x: 500, y: 300))
+    finger(drawing(.zigzag)[30])
+    Test.wait(0.1)
+    let recording = CGEvent(source: nil)!.location
+    Test.check("the line shows while it's drawn", edges.sketch.points.count > 20 && edges.drawn.isEmpty, "\(edges.sketch.points.count)")
+    Test.check("and the pointer stays put", abs(recording.x - still.x) < 2 && abs(recording.y - still.y) < 2, "\(recording)")
+    Test.draw(NSHostingController(rootView: ShapeRecorder(edges: edges) { _ in }), "trackpad-drawing")
+    edges.recordsShape = true   // closing the preview turned it off
+    finger(nil)
+    Test.check("the line goes with the finger", edges.sketch.points.isEmpty)
     draw(drawing(.zigzag))
     Test.key(58, down: false)
     Test.wait(0.2)

@@ -37,6 +37,14 @@ final class LiveTouches: ObservableObject {
     }
 }
 
+/// The line that a finger is drawing now, for the window for drawing a shape of your own.
+@MainActor
+final class LiveDrawing: ObservableObject {
+    /// In millimeters from the top left of the trackpad.
+    @Published fileprivate(set) var points: [CGPoint] = []
+    fileprivate(set) var pad = CGSize(width: 1, height: 1)
+}
+
 @MainActor
 final class TrackpadEdges: ObservableObject {
     @Published var settings: EdgeSettings {
@@ -54,11 +62,18 @@ final class TrackpadEdges: ObservableObject {
     let touches = LiveTouches()
     /// The last drawing, while the window for drawing a shape of your own is open.
     @Published private(set) var drawn: [CGPoint] = []
+    let sketch = LiveDrawing()
     var recordsShape = false {
         didSet {
+            guard recordsShape != oldValue else { return }
             drawn = []
+            sketch.points = []
             let records = recordsShape
-            live.withLock { $0.recordsShape = records }
+            live.withLock { live in
+                live.recordsShape = records
+                for pad in live.drawings.keys { live.drawings[pad]?.cancel() }
+            }
+            holdPointer()
         }
     }
     /// Whether the Settings page is open. `touches` is kept up to date then, if your finger should be shown.
@@ -160,21 +175,25 @@ final class TrackpadEdges: ObservableObject {
         let pointer = CGEvent(source: nil)?.location ?? .zero
         let flags = CGEventSource.flagsState(.combinedSessionState)
         noteLanding(contacts, size)
-        let (outputs, shows, deadline, step, start) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?, Drawing.Step, CGPoint) in
+        let (outputs, shows, deadline, step, start, line) = live.withLock { live -> ([EdgeRecognizer.Output], Bool, TimeInterval?, Drawing.Step, CGPoint, [CGPoint]?) in
             live.lastFrame = time
             if !live.wasTouched, !live.isHolding { live.pointer = pointer }
             live.wasTouched = !contacts.isEmpty
             var recognizer = live.recognizers[pad] ?? EdgeRecognizer()
             var drawing = live.drawings[pad] ?? Drawing()
-            let step = drawing.update(contacts, isHeld: !isDragging && live.draws && live.settings.shapes.key.isHeld(in: flags), time: time)
+            // Another key, like Esc, stops the drawing and gives the pointer back.
+            if isTyping { drawing.cancel() }
+            let step = drawing.update(contacts, isHeld: !isDragging && !isTyping && live.draws && live.settings.shapes.key.isHeld(in: flags), time: time)
             live.drawings[pad] = drawing
             // A finger that's drawing can cross the edges.
             if step == .going { _ = recognizer.cancel() }
             let outputs = recognizer.update(contacts, pad: size, settings: live.settings, time: time, busy: isTyping || isDragging)
             live.recognizers[pad] = recognizer
-            return (outputs, live.showsTouches, recognizer.deadline, step, live.pointer)
+            let line = live.recordsShape ? (step == .going ? drawing.points : []) : nil
+            return (outputs, live.showsTouches, recognizer.deadline, step, live.pointer, line)
         }
         if shows { DispatchQueue.main.async { MainActor.assumeIsolated { self.touches.update(contacts, time) } } }
+        if let line { DispatchQueue.main.async { MainActor.assumeIsolated { self.sketched(line, size) } } }
         deliver(outputs)
         if case .finished(let points) = step {
             DispatchQueue.main.async { MainActor.assumeIsolated { self.drew(points, from: start) } }
@@ -197,6 +216,12 @@ final class TrackpadEdges: ObservableObject {
 
     nonisolated private static let log = Logger(subsystem: EdgeSettings.suite, category: "landings")
     private let landed = OSAllocatedUnfairLock<Int32?>(initialState: nil)
+
+    private func sketched(_ points: [CGPoint], _ pad: CGSize) {
+        guard recordsShape, points != sketch.points else { return }
+        sketch.pad = pad
+        sketch.points = points
+    }
 
     private func drew(_ points: [CGPoint], from start: CGPoint) {
         guard isOn else { return }

@@ -179,7 +179,7 @@ struct Drawing {
 
     static let longest = 5.0
 
-    private var points: [CGPoint] = []
+    private(set) var points: [CGPoint] = []
     private var began: TimeInterval = 0
     private var isDrawing = false
     private var wasTouched = false
