@@ -82,7 +82,7 @@ struct ListPopup: View {
         }
         .frame(width: 320)
         .padding(9)
-        .edgeGlass(18)
+        .edgeGlass(18, isFrosted: true)
         .fixedSize()
         .opacity(chosen == nil ? 0.45 : 1)
     }

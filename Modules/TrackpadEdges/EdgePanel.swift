@@ -36,13 +36,14 @@ final class EdgePanel: NSPanel {
 }
 
 extension View {
-    /// Clear Liquid Glass, dimmed a little so that white stays readable on a white page.
-    @ViewBuilder func edgeGlass(_ radius: CGFloat) -> some View {
+    /// Clear Liquid Glass, dimmed a little so that white stays readable on a white page. Frosted glass
+    /// blurs what's behind it, for popups with lines of text.
+    @ViewBuilder func edgeGlass(_ radius: CGFloat, isFrosted: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if #available(macOS 26.0, *) {
             foregroundStyle(.white)
                 .background(shape.fill(.black.opacity(0.3)))
-                .glassEffect(.clear, in: shape)
+                .glassEffect(isFrosted ? .regular.tint(.black.opacity(0.35)) : .clear, in: shape)
                 .environment(\.colorScheme, .dark)
                 .environment(\.controlActiveState, .key)
                 .padding(12)   // room for the glass's edge
