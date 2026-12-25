@@ -30,7 +30,9 @@ final class TrackpadEdgesTool: NSObject, MacModPlugin {
     }
 
     func makeSettingsController() -> NSViewController {
-        NSHostingController(rootView: TrackpadSettingsView(edges: edges))
+        // With the bar of icons and the title, it still has to fit on a small screen.
+        let room = Double(NSScreen.main?.visibleFrame.height ?? 900) - 110
+        return NSHostingController(rootView: TrackpadSettingsView(edges: edges, height: max(600, min(720, room))))
     }
 
     func settingsWindowWillClose() { edges.isEditing = false }
@@ -49,13 +51,7 @@ struct TrackpadSettingsView: View {
         // The trackpad stays in sight while the settings of an area scroll.
         VStack(spacing: 0) {
             PadEditor(edges: edges, selection: $selection).padding(.top, 16)
-            VStack(alignment: .leading, spacing: 6) {
-                depth
-                Toggle("Only when my finger lands on the very edge of the trackpad", isOn: $edges.settings.onlyAtBorder)
-                    .help("Your finger has to be partly over the metal border when it lands. After that it can move further in.")
-            }
-            .frame(width: PadEditor.width, alignment: .leading)
-            .padding(.vertical, 6)
+            landing.padding(.horizontal, 20).padding(.top, 10)
             form
         }
         .frame(width: 540, height: height)
@@ -146,10 +142,31 @@ struct TrackpadSettingsView: View {
 
     // MARK: Sizes
 
+    /// Where a finger has to land. Always in sight, because it's what decides whether an area reacts.
+    private var landing: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Finger has to land") {
+                Picker("Finger has to land", selection: $edges.settings.onlyAtBorder) {
+                    Text("Anywhere in the area").tag(false)
+                    Text("Only on the real edge").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("On the real edge, your finger has to start partly over the metal border. After that it can move further in.")
+            }
+            depth
+        }
+        .font(.body.weight(.medium))
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
     /// Right below the trackpad, so you see the areas grow.
     @ViewBuilder private var depth: some View {
         if case .edge(let edge, _) = selection {
-            SizeRow(title: edges.settings.sameDepth ? "How far in from the edges" : "How far in from the \(edge.rawValue)", range: EdgeSettings.depths,
+            SizeRow(title: edges.settings.sameDepth ? "Depth of the edges" : "Depth of the \(edge.rawValue) edge", range: EdgeSettings.depths,
                     millimeters: Binding { edges.settings[edge].depth } set: { edges.settings.setDepth($0, for: edge) })
         } else {
             SizeRow(title: "Size of the corners", range: EdgeSettings.cornerSizes, millimeters: $edges.settings.cornerSize)
