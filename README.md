@@ -11,6 +11,7 @@ All of my Mac tools in one menu bar app. One icon, one Settings window, one app 
 | **Window Switcher** | Hold ⌥ and press Tab to switch between all open windows, with previews. | new, [Modules/WindowSwitcher](Modules/WindowSwitcher) |
 | **Live Wallpapers** | Your own videos or pictures as wallpaper, with a different one per display, per desktop and, on macOS 27, on the lock screen. | new, [Modules/LiveWallpapers](Modules/LiveWallpapers) |
 | **Mac Colors** | Your own accent, folder and text highlight color, in all of macOS. | new, [Modules/MacColors](Modules/MacColors) |
+| **Menu Bar Hider** | Hides the menu bar icons you don't want to see, like Google Drive's. | new, [Modules/MenuBarHider](Modules/MenuBarHider) |
 | **Screenshots** | Press ⇧⌘S, drag a box, and it's on your clipboard. Insta Snap, freeform, ⌘ for Google Lens / Visual Look Up. | [macscr](https://github.com/Tcord360/macscr) |
 | **Desktop Widgets** | Clear Liquid Glass Calendar, Weather, Battery and Control Center widgets on your desktop. | [MacWod](https://github.com/Tcord360/MacWod) |
 | **DroidDrop** | Receives photos from the DroidDrop Android app over Wi-Fi and adds them to Photos, and shares your clipboard with the phone. | [DroidDrop](https://github.com/Tcord360/DroidDrop) (Mac app) |
@@ -65,6 +66,12 @@ The colors are macOS's own settings, so they stay when MacMod's quits. Turning t
 
 Apple doesn't document the settings for the 9 extra accent colors, nor how folders are redrawn (`SLSIconAppearanceConfiguration`), so a macOS update can end them.
 
+### Menu Bar Hider
+
+Settings lists every app that has had an icon in the menu bar. Switch one on to hide its icon; the app keeps running. **Show Hidden Icons** in MacMod's menu brings them back until you choose it again.
+
+It needs macOS 26 or later, and once access to the file where macOS keeps these switches. They're the same ones as System Settings › Menu Bar › Allow in the Menu Bar, so hidden icons stay hidden when MacMod's quits, and turning the tool off brings back the ones you hid here. Apple doesn't document the list, so a macOS update can end this. The method comes from [Barback](https://github.com/kaia-swiss/barback) (MIT).
+
 ## Updates
 
 **Check for Updates** (in the menu bar icon, or Settings › General) checks MacMod's and every tool separately and installs only what changed, then restarts. Your settings stay where they are, and a backup goes to `~/Library/Application Support/MacMod's/Backups` first.
@@ -82,6 +89,7 @@ Each tool is a plug-in (`<Name>.macmod`) built and published by its own app's re
 | Window Switcher | this repository | `macmod-windowswitcher` |
 | Live Wallpapers | this repository | `macmod-wallpaper` |
 | Mac Colors | this repository | `macmod-colors` |
+| Menu Bar Hider | this repository | `macmod-menubar` |
 | Screenshots | [macscr](https://github.com/Tcord360/macscr) | `macmod` |
 | Desktop Widgets | [MacWod](https://github.com/Tcord360/MacWod) | `macmod` |
 | DroidDrop | [DroidDrop](https://github.com/Tcord360/DroidDrop) | `macmod` |

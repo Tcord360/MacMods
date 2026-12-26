@@ -1,0 +1,30 @@
+# Menu Bar Hider relies on a list that Apple doesn't document, so it's tried for real on each
+# macOS that has it: hide a test app's icon and look at the screen.
+name: Menu Bar Hider on macOS 26 and 27
+
+on:
+  push:
+    paths: ['Modules/MenuBarHider/**', 'Modules/testing/MenuBarHider_test.swift', '.github/workflows/menubar.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]   # xcode-27 is GitHub's macOS 27
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        timeout-minutes: 10
+        run: ./Modules/testing/run.sh MenuBarHider
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: menubar-${{ matrix.runner }}
+          path: build/testing/out
+          if-no-files-found: ignore
