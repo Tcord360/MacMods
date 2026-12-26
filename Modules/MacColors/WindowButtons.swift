@@ -166,7 +166,7 @@ final class ButtonDots: NSView {
     /// How wide a button is drawn inside the room that Accessibility reports for it.
     static func diameter(in frame: NSRect) -> CGFloat {
         // The room is 16 points on macOS 15 for a button of 12.
-        if #available(macOS 26.0, *) { return min(frame.width, frame.height) - 2 }
+        if #available(macOS 26.0, *) { return min(frame.width, frame.height) - 1.5 }
         return min(12, min(frame.width, frame.height) - 2)
     }
 

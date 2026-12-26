@@ -124,12 +124,12 @@ struct MacColorsSettingsView: View {
             Section {
                 DisclosureGroup("Advanced", isExpanded: $advanced) {
                     if colors.hasOwnButtons { AccessibilityNotice(reason: "Needed to find the window buttons") }
-                    HStack(spacing: 18) {
-                        Text("Window buttons")
+                    HStack(spacing: 14) {
+                        Text("Window buttons").fixedSize()
                         Spacer()
                         ForEach(WindowButton.allCases) { button in
                             HStack(spacing: 4) {
-                                Text(button.title).foregroundStyle(.secondary)
+                                Text(button.title).foregroundStyle(.secondary).fixedSize()
                                 ownPicker(Binding(
                                     get: { Color(nsColor: colors.color(button)?.nsColor ?? Self.usual(button)) },
                                     set: { color in
