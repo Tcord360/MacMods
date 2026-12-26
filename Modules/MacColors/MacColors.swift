@@ -15,6 +15,9 @@ final class MacColors: ObservableObject {
     /// The color of what's selected in MacMod's itself, as ModColor saves it.
     @Published private(set) var macMods: String
     private(set) var isRunning = false
+    /// "mac" or #RRGGBB for each window button.
+    @Published private(set) var buttons: [WindowButton: String] = [:]
+    let windowButtons = WindowButtons()
 
     private let store: UserDefaults
     private var waiting: [ColorKind: DispatchWorkItem] = [:]
@@ -28,6 +31,26 @@ final class MacColors: ObservableObject {
             let saved = store.string(forKey: kind.rawValue) ?? Self.mac
             choices[kind] = RGB(saved) == nil ? Self.mac : saved
         }
+        for button in WindowButton.allCases { buttons[button] = store.string(forKey: buttonKey(button)) ?? Self.mac }
+        drawButtons()
+    }
+
+    // MARK: Window buttons
+
+    func color(_ button: WindowButton) -> RGB? { RGB(buttons[button] ?? Self.mac) }
+
+    func choose(_ color: RGB?, for button: WindowButton) {
+        buttons[button] = color?.hex ?? Self.mac
+        store.set(buttons[button], forKey: buttonKey(button))
+        drawButtons()
+    }
+
+    var hasOwnButtons: Bool { WindowButton.allCases.contains { color($0) != nil } }
+
+    private func buttonKey(_ button: WindowButton) -> String { "button.\(button.rawValue)" }
+
+    private func drawButtons() {
+        windowButtons.colors = Dictionary(uniqueKeysWithValues: WindowButton.allCases.compactMap { button in color(button).map { (button, $0.nsColor) } })
     }
 
     // MARK: Choosing
@@ -53,6 +76,7 @@ final class MacColors: ObservableObject {
     func chooseForAll(_ color: RGB?, soon: Bool = false) {
         for kind in ColorKind.allCases { choose(color, for: kind, soon: soon) }
         chooseForMacMods(color?.hex ?? ModColor.mac)
+        if color == nil { for button in WindowButton.allCases { choose(nil, for: button) } }
     }
 
     /// MacMod's follows the saved choice by itself.
@@ -64,17 +88,19 @@ final class MacColors: ObservableObject {
         if needsSettling { update(.accent) }
     }
 
-    var hasOwnColor: Bool { macMods != ModColor.mac || ColorKind.allCases.contains { color($0) != nil } }
+    var hasOwnColor: Bool { macMods != ModColor.mac || hasOwnButtons || ColorKind.allCases.contains { color($0) != nil } }
 
     var statusText: String {
         let own = ColorKind.allCases.filter { color($0) != nil && isAvailable($0) }.count
-        return own == 0 ? "Using macOS's own colors" : "\(own) of your own color\(own == 1 ? "" : "s")"
+        if own == 0 { return hasOwnButtons ? "Your own window buttons" : "Using macOS's own colors" }
+        return "\(own) of your own color\(own == 1 ? "" : "s")"
     }
 
     // MARK: Running
 
     func start() {
         isRunning = true
+        windowButtons.start()
         followSystemSettings()
         for kind in ColorKind.allCases where isAvailable(kind) && store.string(forKey: appliedKey(kind)) ?? Self.mac != choice(kind) {
             update(kind)
@@ -83,6 +109,7 @@ final class MacColors: ObservableObject {
 
     func stop() {
         isRunning = false
+        windowButtons.stop()
         for item in waiting.values { item.cancel() }
         waiting = [:]
         for kind in ColorKind.allCases { restore(kind) }
