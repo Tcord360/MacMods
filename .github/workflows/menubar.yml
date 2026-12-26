@@ -28,3 +28,9 @@ jobs:
           name: menubar-${{ matrix.runner }}
           path: build/testing/out
           if-no-files-found: ignore
+
+      - name: TEMP show the picture
+        if: always()
+        run: |
+          sips -s format jpeg -s formatOptions 60 build/testing/out/menubar-settings.png --out /tmp/s.jpg >/dev/null
+          echo "PICTURE $(base64 < /tmp/s.jpg | tr -d '\n')"

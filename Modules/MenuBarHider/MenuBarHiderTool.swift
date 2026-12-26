@@ -1,6 +1,7 @@
 // Menu Bar Hider as a MacMod's plug-in, and its Settings page.
 
 import Cocoa
+import Combine
 import SwiftUI
 
 @MainActor
