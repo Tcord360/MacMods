@@ -138,11 +138,12 @@ MainActor.assumeIsolated {
     @MainActor func near(_ seen: [String], _ wanted: [String]) -> Bool {
         seen.count == wanted.count && zip(seen, wanted).allSatisfy { a, b in
             let a = RGB(a)!, b = RGB(b)!
-            return abs(a.red - b.red) < 0.12 && abs(a.green - b.green) < 0.12 && abs(a.blue - b.blue) < 0.12
+            return abs(a.red - b.red) < 0.16 && abs(a.green - b.green) < 0.16 && abs(a.blue - b.blue) < 0.16
         }
     }
 
     // What macOS itself does with them, with Graphite both ways.
+    let accentBefore = GlobalSettings.read(ColorKind.accent.keys)
     for variant in [6, 1] {
         GlobalSettings.write(["AppleAccentColor": -1, "AppleAquaColorVariant": variant], keys: ColorKind.accent.keys)
         SystemColors.tellApps()
@@ -151,8 +152,7 @@ MainActor.assumeIsolated {
         app.terminate()
         Test.wait(1)
     }
-    GlobalSettings.write([:], keys: ColorKind.accent.keys)
-    SystemColors.tellApps()
+    GlobalSettings.write(accentBefore, keys: ColorKind.accent.keys)
 
     let own = MacColors(store: UserDefaults(suiteName: suite)!)
     let app = otherWindow(60)

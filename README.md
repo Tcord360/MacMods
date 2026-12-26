@@ -60,6 +60,8 @@ The lock screen works differently, because apps can't draw there. On macOS 27, M
 
 Highlighted text and, on macOS 26 and later, folders can have any color. The accent color can't: apps have those colors built in. Besides the 8 in System Settings there are 9 that came with colored iMacs and the MacBook Neo, which any Mac can show (3 of them need macOS 26.3.1), and your own color becomes the closest one. Apps that are open show those 9 after you reopen them, and the closest of the 8 until then.
 
+**Window buttons** gives the red, yellow and green buttons any color, also with Graphite. macOS has no setting for that, so MacMod's draws over the buttons of the window you're working in (the others are gray anyway). That needs Accessibility, only works while MacMod's is open and can lag a little while you drag a window.
+
 The colors are macOS's own settings, so they stay when MacMod's quits. Turning the tool off brings back the ones from before, and a color you change in System Settings wins. 
 **MacMod's** on the same page is the color of what's selected in MacMod's itself: your Mac's accent color, a ready-made one or your own. macOS draws the menu, switches and buttons, and only has 8 colors for them, so another color gives those the closest one. It also stays when the tool is off. A module reads the exact color from `ModColor` in `Sources/Shared/PluginInterface.swift`.
 
