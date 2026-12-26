@@ -19,7 +19,7 @@ final class MacColorsTool: NSObject, MacModPlugin {
     func stop() { colors.stop() }
 
     var statusText: String { colors.statusText }
-    var needsAttention: Bool { false }
+    var needsAttention: Bool { colors.hasOwnButtons && !EventTap.isAllowed }
 
     func buildMenu(_ menu: NSMenu) {
         colors.followSystemSettings()
@@ -99,6 +99,32 @@ struct MacColorsSettingsView: View {
             }
 
             Section {
+                if colors.hasOwnButtons { AccessibilityNotice(reason: "Needed to find the window buttons") }
+                HStack(spacing: 18) {
+                    Text("Window buttons")
+                    Spacer()
+                    ForEach(WindowButton.allCases) { button in
+                        HStack(spacing: 4) {
+                            Text(button.title).foregroundStyle(.secondary)
+                            ownPicker(Binding(
+                                get: { Color(nsColor: colors.color(button)?.nsColor ?? Self.usual(button)) },
+                                set: { color in
+                                    guard let rgb = RGB(NSColor(color)), rgb.isClose(to: colors.color(button) ?? RGB(Self.usual(button))!) == false else { return }
+                                    colors.choose(rgb, for: button)
+                                }))
+                        }
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("Use macOS's Own Buttons") { for button in WindowButton.allCases { colors.choose(nil, for: button) } }
+                        .disabled(!colors.hasOwnButtons)
+                }
+            } footer: {
+                SectionNote("The red, yellow and green buttons of the window you're working in, in any color, also with Graphite. macOS can't change them, so MacMod's draws over them: they only have your colors while it's open, and can lag a little while you drag a window.")
+            }
+
+            Section {
                 HStack {
                     Text("MacMod's")
                     Spacer()
@@ -133,6 +159,14 @@ struct MacColorsSettingsView: View {
             parts.append("Apps show \(accent.name) after you quit and reopen them, or log out and in. Until then they use \(now.name.lowercased()).")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    private static func usual(_ button: WindowButton) -> NSColor {
+        switch button {
+        case .close: return RGB("#FF5F57")!.nsColor
+        case .minimize: return RGB("#FEBC2E")!.nsColor
+        case .zoom: return RGB("#28C840")!.nsColor
+        }
     }
 
     // MARK: MacMod's own color

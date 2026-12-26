@@ -25,6 +25,16 @@ if CommandLine.arguments[1] == "folder" {
     print(middle.blue > middle.green + 0.3 && middle.red > middle.green ? "purple" : middle.hex)
     exit(0)
 }
+if CommandLine.arguments[1] == "window" {
+    // Another app with a window, in front.
+    NSApplication.shared.setActivationPolicy(.regular)
+    let window = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 420, height: 200), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    window.title = "A window"
+    window.makeKeyAndOrderFront(nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.activate(ignoringOtherApps: true) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Double(CommandLine.arguments[2])!) { exit(0) }
+    NSApplication.shared.run()
+}
 if CommandLine.arguments[1] == "watch" {
     NSApplication.shared.setActivationPolicy(.accessory)
     let file = CommandLine.arguments[2]
@@ -91,6 +101,81 @@ MainActor.assumeIsolated {
     Test.wait(3)
     Test.check("another highlight color leaves the accent color alone", open() == "#E0383E #FFF6D1" && opened() == "#BD542D #FFF6D1", "\(open()), \(opened())")
     Test.check("MacMod's own color is saved for MacMod's", UserDefaults.standard.string(forKey: ModColor.key) == "#0080FF" && ModColor.selection == ModColor.color("#0080FF"))
+
+    // Window buttons: dots over those of the app in front.
+    @MainActor func otherWindow(_ seconds: Int) -> Process {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: me)
+        process.arguments = ["window", "\(seconds)"]
+        try? process.run()
+        Test.wait(2.5)
+        return process
+    }
+    /// The colors on screen in the middle of the three buttons, and a picture of them.
+    @MainActor func buttonsOnScreen(_ app: Process, _ name: String) -> [String] {
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        guard let window: AXUIElement = AX.value(element, kAXFocusedWindowAttribute) else { return [] }
+        var frames: [CGRect] = []
+        for attribute in [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, "AXFullScreenButton"] {
+            guard let button: AXUIElement = AX.value(window, attribute), let position: AXValue = AX.value(button, kAXPositionAttribute),
+                  let size: AXValue = AX.value(button, kAXSizeAttribute) else { return [] }
+            var origin = CGPoint.zero, extent = CGSize.zero
+            AXValueGetValue(position, .cgPoint, &origin)
+            AXValueGetValue(size, .cgSize, &extent)
+            frames.append(CGRect(origin: origin, size: extent))
+        }
+        print("button frames \(frames)")
+        let area = frames[0].union(frames[2]).insetBy(dx: -10, dy: -8)
+        let file = Test.out.appendingPathComponent("\(name).png").path
+        _ = Test.run("/usr/sbin/screencapture", ["-x", "-R\(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))", file])
+        guard let picture = NSImage(contentsOfFile: file)?.representations.first as? NSBitmapImageRep else { return [] }
+        let scale = CGFloat(picture.pixelsWide) / area.width.rounded(.down)
+        return frames.map { frame in
+            // A little off the middle, where no mark is drawn.
+            RGB(picture.colorAt(x: Int((frame.midX - area.minX) * scale), y: Int((frame.midY - 3.5 - area.minY) * scale))!)!.hex
+        }
+    }
+    @MainActor func near(_ seen: [String], _ wanted: [String]) -> Bool {
+        seen.count == wanted.count && zip(seen, wanted).allSatisfy { a, b in
+            let a = RGB(a)!, b = RGB(b)!
+            return abs(a.red - b.red) < 0.12 && abs(a.green - b.green) < 0.12 && abs(a.blue - b.blue) < 0.12
+        }
+    }
+
+    // What macOS itself does with them, with Graphite both ways.
+    for variant in [6, 1] {
+        GlobalSettings.write(["AppleAccentColor": -1, "AppleAquaColorVariant": variant], keys: ColorKind.accent.keys)
+        SystemColors.tellApps()
+        let app = otherWindow(6)
+        print("Graphite with variant \(variant): buttons \(buttonsOnScreen(app, "maccolors-graphite-\(variant)"))")
+        app.terminate()
+        Test.wait(1)
+    }
+    GlobalSettings.write([:], keys: ColorKind.accent.keys)
+    SystemColors.tellApps()
+
+    let own = MacColors(store: UserDefaults(suiteName: suite)!)
+    let app = otherWindow(60)
+    let usual = buttonsOnScreen(app, "maccolors-buttons-before")
+    own.windowButtons.start()
+    let chosenButtons = ["#3060FF", "#D040E0", "#20D0D0"]
+    for (button, hex) in zip(WindowButton.allCases, chosenButtons) { own.choose(RGB(hex), for: button) }
+    Test.wait(1)
+    var seenButtons = buttonsOnScreen(app, "maccolors-buttons")
+    Test.check("the window buttons have your colors", near(seenButtons, chosenButtons), "\(seenButtons), before \(usual)")
+    if let window: AXUIElement = AX.value(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedWindowAttribute) {
+        var point = CGPoint(x: 520, y: 180)
+        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &point)!)
+        Test.wait(1)
+        seenButtons = buttonsOnScreen(app, "maccolors-buttons-moved")
+        Test.check("they follow a window that moves", near(seenButtons, chosenButtons), "\(seenButtons)")
+    }
+    Test.screenshot("maccolors-screen")
+    for button in WindowButton.allCases { own.choose(nil, for: button) }
+    Test.wait(0.5)
+    Test.check("without own colors nothing is drawn", !own.windowButtons.isShowing && near(buttonsOnScreen(app, "maccolors-buttons-after"), usual))
+    own.windowButtons.stop()
+    app.terminate()
 
     if tool.colors.isAvailable(.folder) {
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("MacColorsTest")
