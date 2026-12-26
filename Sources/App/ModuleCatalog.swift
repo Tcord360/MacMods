@@ -32,6 +32,7 @@ struct ModuleSource {
         own("windowswitcher", "Window Switcher", "macwindow.on.rectangle"),
         own("wallpaper", "Live Wallpapers", "photo.on.rectangle.angled"),
         own("colors", "Mac Colors", "paintpalette"),
+        own("menubar", "Menu Bar Hider", "eye.slash"),
         ModuleSource(toolID: "screenshot", name: "Screenshots", symbol: "camera.viewfinder",
                      repo: "Tcord360/macscr", oldAppID: "com.tcord360.macscr", oldAppName: "macscr"),
         ModuleSource(toolID: "widgets", name: "Desktop Widgets", symbol: "square.grid.2x2",

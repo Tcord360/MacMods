@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests the plug-ins on a Mac with real key presses, windows and files. For GitHub's Mac runners,
 # where programs may use Accessibility: it moves the pointer and closes Finder windows.
-# Pictures and logs go to build/testing/out.
+# Pictures and logs go to build/testing/out. Give tool folders (run.sh MenuBarHider) to test only those.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="$PWD/build/testing/out"
@@ -11,6 +11,7 @@ mkdir -p "$OUT"
 FAILED=0
 for TEST in Modules/testing/*_test.swift; do
   DIR="$(basename "$TEST" _test.swift)"
+  [ $# -eq 0 ] || [[ " $* " == *" $DIR "* ]] || continue
   echo "==> Testing $DIR"
   mkdir -p "build/testing/$DIR"
   cp "$TEST" "build/testing/$DIR/main.swift"   # top-level code has to be in main.swift
