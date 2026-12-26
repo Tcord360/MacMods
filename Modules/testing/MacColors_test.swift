@@ -2,6 +2,7 @@
 // that opens afterwards, then checks that everything is back as it was.
 
 import AppKit
+import SwiftUI
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -171,6 +172,7 @@ MainActor.assumeIsolated {
         Test.check("they follow a window that moves", near(seenButtons, chosenButtons), "\(seenButtons)")
     }
     Test.screenshot("maccolors-screen")
+    Test.draw(NSHostingController(rootView: MacColorsSettingsView(colors: own, height: 1500, advanced: true)), "maccolors-settings-advanced")
     for button in WindowButton.allCases { own.choose(nil, for: button) }
     Test.wait(0.5)
     Test.check("without own colors nothing is drawn", !own.windowButtons.isShowing && near(buttonsOnScreen(app, "maccolors-buttons-after"), usual))

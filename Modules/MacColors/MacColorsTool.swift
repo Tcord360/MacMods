@@ -39,6 +39,8 @@ final class MacColorsTool: NSObject, MacModPlugin {
 
 struct MacColorsSettingsView: View {
     @ObservedObject var colors: MacColors
+    var height: CGFloat = 500
+    @State var advanced = false
     @State private var forAll = Color(nsColor: RGB("#30B0C7")!.nsColor)
 
     /// Ready-made colors for what can have any color.
@@ -99,32 +101,6 @@ struct MacColorsSettingsView: View {
             }
 
             Section {
-                if colors.hasOwnButtons { AccessibilityNotice(reason: "Needed to find the window buttons") }
-                HStack(spacing: 18) {
-                    Text("Window buttons")
-                    Spacer()
-                    ForEach(WindowButton.allCases) { button in
-                        HStack(spacing: 4) {
-                            Text(button.title).foregroundStyle(.secondary)
-                            ownPicker(Binding(
-                                get: { Color(nsColor: colors.color(button)?.nsColor ?? Self.usual(button)) },
-                                set: { color in
-                                    guard let rgb = RGB(NSColor(color)), rgb.isClose(to: colors.color(button) ?? RGB(Self.usual(button))!) == false else { return }
-                                    colors.choose(rgb, for: button)
-                                }))
-                        }
-                    }
-                }
-                HStack {
-                    Spacer()
-                    Button("Use macOS's Own Buttons") { for button in WindowButton.allCases { colors.choose(nil, for: button) } }
-                        .disabled(!colors.hasOwnButtons)
-                }
-            } footer: {
-                SectionNote("The red, yellow and green buttons of the window you're working in, in any color, also with Graphite. macOS can't change them, so MacMod's draws over them: they only have your colors while it's open, and can lag a little while you drag a window.")
-            }
-
-            Section {
                 HStack {
                     Text("MacMod's")
                     Spacer()
@@ -144,9 +120,37 @@ struct MacColorsSettingsView: View {
             } footer: {
                 SectionNote("What's selected in MacMod's itself. macOS draws the menu, switches and buttons and only has 8 colors for those, so they get the closest one.")
             }
+
+            Section {
+                DisclosureGroup("Advanced", isExpanded: $advanced) {
+                    if colors.hasOwnButtons { AccessibilityNotice(reason: "Needed to find the window buttons") }
+                    HStack(spacing: 18) {
+                        Text("Window buttons")
+                        Spacer()
+                        ForEach(WindowButton.allCases) { button in
+                            HStack(spacing: 4) {
+                                Text(button.title).foregroundStyle(.secondary)
+                                ownPicker(Binding(
+                                    get: { Color(nsColor: colors.color(button)?.nsColor ?? Self.usual(button)) },
+                                    set: { color in
+                                        guard let rgb = RGB(NSColor(color)), rgb.isClose(to: colors.color(button) ?? RGB(Self.usual(button))!) == false else { return }
+                                        colors.choose(rgb, for: button)
+                                    }))
+                            }
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Use macOS's Own Buttons") { for button in WindowButton.allCases { colors.choose(nil, for: button) } }
+                            .disabled(!colors.hasOwnButtons)
+                    }
+                    SectionNote("The red, yellow and green buttons of the window you're working in, in any color, also with Graphite. macOS can't change them, so MacMod's draws over them: they only have your colors while it's open, and can lag a little while you drag a window.")
+                    SectionNote("Toggles and sliders have no color of their own in macOS: they follow the accent color.")
+                }
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 500)
+        .frame(width: 520, height: height)
     }
 
     /// The accent color that's really used, when that isn't simply the chosen one.
