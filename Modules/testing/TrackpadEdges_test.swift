@@ -446,11 +446,11 @@ MainActor.assumeIsolated {
     let borderAgain = (try? JSONEncoder().encode(border)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
     Test.check("that's saved", borderAgain?.onlyAtBorder == true)
 
-    var full = EdgeSettings()
-    Test.check("popups show in full screen unless you turn that off", full.showsInFullScreen)
-    full.showsInFullScreen = false
-    let fullAgain = (try? JSONEncoder().encode(full)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
-    Test.check("and that's saved", fullAgain?.showsInFullScreen == false)
+    var quiet = EdgeSettings()
+    Test.check("popups show in full screen unless you turn that off", quiet.showsInFullScreen)
+    quiet.showsInFullScreen = false
+    let quietAgain = (try? JSONEncoder().encode(quiet)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
+    Test.check("and that's saved", quietAgain?.showsInFullScreen == false)
 
     // Colors.
     var colored = settings
