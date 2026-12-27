@@ -3,6 +3,20 @@ import CryptoKit
 import SwiftUI
 
 setvbuf(stdout, nil, _IOLBF, 0)
+// Run again with this, it's another app in full screen.
+if CommandLine.arguments.contains("full-screen") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 600, height: 400), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    window.collectionBehavior = [.fullScreenPrimary]
+    app.finishLaunching()
+    window.makeKeyAndOrderFront(nil)
+    app.activate(ignoringOtherApps: true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { window.toggleFullScreen(nil) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 60) { exit(0) }
+    app.run()
+}
+
 NSApplication.shared.setActivationPolicy(.accessory)
 
 /// What reaches the apps, seen from behind the tool's own tap.
@@ -432,6 +446,12 @@ MainActor.assumeIsolated {
     let borderAgain = (try? JSONEncoder().encode(border)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
     Test.check("that's saved", borderAgain?.onlyAtBorder == true)
 
+    var quiet = EdgeSettings()
+    Test.check("popups show in full screen unless you turn that off", quiet.showsInFullScreen)
+    quiet.showsInFullScreen = false
+    let quietAgain = (try? JSONEncoder().encode(quiet)).flatMap { try? JSONDecoder().decode(EdgeSettings.self, from: $0) }
+    Test.check("and that's saved", quietAgain?.showsInFullScreen == false)
+
     // Colors.
     var colored = settings
     colored[.left].areas[0].slide.color = SelectionColor("#3366CC")
@@ -722,6 +742,18 @@ MainActor.assumeIsolated {
     Test.check("and in Mission Control", inMissionControl > 0.05, "\(inMissionControl)")
     Test.press(53)
     Test.wait(1.5)
+
+    Test.check("no full screen yet", !FullScreen.isFront())
+    let other = Process()
+    other.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    other.arguments = ["full-screen"]
+    try! other.run()
+    Test.wait(6)
+    Test.check("an app in full screen is seen as that", FullScreen.isFront())
+    let overFullScreen = showsPopup("trackpad-popup-fullscreen")
+    Test.check("the popup shows over it", overFullScreen > 0.05, "\(overFullScreen)")
+    other.terminate()
+    Test.wait(3)
 
     // MARK: Drawing with a key held
 

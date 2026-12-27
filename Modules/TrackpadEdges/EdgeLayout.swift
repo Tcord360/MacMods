@@ -148,6 +148,8 @@ struct EdgeSettings: Codable, Equatable {
     var cornerSize = 12.0
     var sameDepth = true
     var showsOnScreen = true
+    /// Also while the app in front is in full screen.
+    var showsInFullScreen = true
     var haptics = HapticSettings()
     var shapes = ShapeSettings()
     /// Volume and brightness show macOS's own popup.
@@ -177,6 +179,7 @@ struct EdgeSettings: Codable, Equatable {
         cornerSize = try saved.decode(Double.self, forKey: .cornerSize)
         sameDepth = try saved.decode(Bool.self, forKey: .sameDepth)
         showsOnScreen = try saved.decode(Bool.self, forKey: .showsOnScreen)
+        showsInFullScreen = try saved.decodeIfPresent(Bool.self, forKey: .showsInFullScreen) ?? true
         haptics = try saved.decode(HapticSettings.self, forKey: .haptics)
         shapes = try saved.decodeIfPresent(ShapeSettings.self, forKey: .shapes) ?? ShapeSettings()
         usesNativePopups = try saved.decodeIfPresent(Bool.self, forKey: .usesNativePopups) ?? false

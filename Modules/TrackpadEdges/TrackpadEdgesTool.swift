@@ -120,7 +120,9 @@ struct TrackpadSettingsView: View {
             Section {
                 Toggle("Stop when your finger leaves the edge area", isOn: $edges.settings.stopsOutside)
                 Toggle("Show a popup at the bottom of the screen", isOn: $edges.settings.showsOnScreen)
-                Toggle("Hide the play bar and skip popups in the app that's playing", isOn: $edges.settings.hidesForPlayer)
+                Toggle("Show popups over apps in full screen", isOn: $edges.settings.showsInFullScreen)
+                    .disabled(!edges.settings.showsOnScreen)
+                Toggle("Hide the play bar and skip popups in the app that's playing, unless it's in full screen", isOn: $edges.settings.hidesForPlayer)
                     .disabled(!edges.settings.showsOnScreen)
                 Toggle("Use macOS's own popup for volume and brightness", isOn: $edges.settings.usesNativePopups)
                 Button("Go Back to the Standard Layout") {
@@ -130,7 +132,7 @@ struct TrackpadSettingsView: View {
             } header: {
                 Text("General")
             } footer: {
-                SectionNote("macOS decides where its own popup shows. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. A slide with a list to choose from always cancels when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
+                SectionNote("macOS decides where its own popup shows. The popups to choose from always show, also in full screen. An area only reacts to one finger that lands in it, never to one that moves into it or while you're dragging something. A slide with a list to choose from always cancels when your finger leaves the area. Pointing, scrolling and resting a second finger on the trackpad keep working as usual.")
             }
         }
         .formStyle(.grouped)
