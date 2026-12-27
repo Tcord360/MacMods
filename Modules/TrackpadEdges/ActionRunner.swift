@@ -16,6 +16,17 @@ final class ActionRunner {
     private var loginOptions = LoginOptions()
     private var usesNativePopups = false
     private var hidesForPlayer = false
+    private var showsInFullScreen = true
+    /// Looked at once for every slide or tap.
+    private var fullScreen: Bool?
+    private var isInFullScreen: Bool {
+        if let fullScreen { return fullScreen }
+        let now = FullScreen.isFront()
+        fullScreen = now
+        return now
+    }
+    /// Whether a popup that only tells something may show now. The ones to choose from always do.
+    private var showsPopups: Bool { showsOnScreen && (showsInFullScreen || !isInFullScreen) }
     private let seeker = LiveSeek()
     /// Where the song was when the slide began.
     private var playBarStart = 0.0
@@ -118,7 +129,7 @@ final class ActionRunner {
         case .scroll, .scrollSideways:
             slide = .scroll
             show(action.kind.symbol, action.kind.label)
-            scrolled = showsOnScreen ? Previews.ScrollPosition(at: CGEvent(source: nil)?.location ?? .zero, sideways: action.kind == .scrollSideways) : nil
+            scrolled = showsPopups ? Previews.ScrollPosition(at: CGEvent(source: nil)?.location ?? .zero, sideways: action.kind == .scrollSideways) : nil
             showScrolled()
         case .tabs, .desktops, .zoom, .undo, .arrows, .keys, .script:
             slide = .steps(action.kind.step ?? 12)
@@ -283,7 +294,8 @@ final class ActionRunner {
 
     /// Whether you can see it in the app that plays it.
     private func isHidden(for state: NowPlaying.State) -> Bool {
-        hidesForPlayer && state.app != nil && state.app == NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        // In full screen the app's own controls are often out of sight, so then the popup stays.
+        hidesForPlayer && state.app != nil && state.app == NSWorkspace.shared.frontmostApplication?.bundleIdentifier && !isInFullScreen
     }
 
     private static func time(_ seconds: Double) -> String {
@@ -346,7 +358,7 @@ final class ActionRunner {
 
     /// Where you are now, or what the slide has done so far.
     private func showSteps(up: Bool? = nil) {
-        guard showsOnScreen else { return }
+        guard showsPopups else { return }
         let kind = action.kind, number = slideNumber
         if kind == .desktops, let desktops {
             let now = desktops.current + taken
@@ -470,6 +482,8 @@ final class ActionRunner {
 
     private func use(_ settings: EdgeSettings) {
         showsOnScreen = settings.showsOnScreen
+        showsInFullScreen = settings.showsInFullScreen
+        fullScreen = nil
         usesNativePopups = settings.usesNativePopups
         hidesForPlayer = settings.hidesForPlayer
         loginOptions = settings.logins
@@ -489,7 +503,7 @@ final class ActionRunner {
     }
 
     private func show(_ symbol: String, _ title: String, _ value: Double? = nil, steps: Int = 16, isSmall: Bool = false) {
-        if showsOnScreen { hud.show(symbol, title, value, steps: steps, isSmall: isSmall) }
+        if showsPopups { hud.show(symbol, title, value, steps: steps, isSmall: isSmall) }
     }
 
     private func missing(_ action: TapAction) {

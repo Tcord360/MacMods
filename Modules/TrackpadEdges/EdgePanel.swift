@@ -17,7 +17,8 @@ final class EdgePanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false   // it would show through the glass
-        level = .popUpMenu
+        // Above games and video players that put their own windows high up.
+        level = .screenSaver
         // Stationary windows stay in sight in Mission Control; transient ones are hidden there.
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isReleasedWhenClosed = false
